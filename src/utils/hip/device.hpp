@@ -335,6 +335,9 @@ namespace util {
                 case 7:  return 64u;                            // Volta(7.0/7.2)=64, Turing(7.5)=64
                 case 8:  return (min == 0 ? 64u : 128u);        // Ampere: GA100(8.0)=64, GA10x/Orin/Ada(8.6/8.7/8.9)=128
                 case 9:  return 128u;                           // Hopper (GH100)
+                case 10: return 128u;                           // Blackwell: GB100(10.0), Blackwell Ultra: GB110(10.3), Rubin: GR100(10.7)
+                case 11: return 128u;                           // Jetson Thor: GB10B(11.0)
+                case 12: return 128u;                           // Blackwell: GB202/GB203(12.0)
                 default: return 128u;                           // reasonable default for unknown future parts
             }
             #endif
