@@ -116,7 +116,7 @@ __device__ __forceinline__ void amdGridLoadBatch(const uint32v4 *src, size_t gri
 {
     const uint32v4 *p[LoadsPerBatch];
 
-    // Fills p[] at compile time, so the addresses stay in registers for the asm operands (in a loop, p[] would be indexed at runtime and could end up in scratch memory)
+    // Fills p[] without a loop at runtime, so the addresses stay in registers for the asm operands (the compiler does this alone today, the pragma makes it certain)
     #pragma unroll
     for (uint32_t k = 0; k < LoadsPerBatch; ++k) { p[k] = src + k * gridStride; }
 
