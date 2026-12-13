@@ -64,18 +64,14 @@ static constexpr uint32_t SHARED_BATCH_PADDING_BYTES = 4096;
 #define AMD_GRID_LOADS_1(CACHE)  AMD_GRID_LOAD(0, CACHE)
 #define AMD_GRID_LOADS_2(CACHE)  AMD_GRID_LOADS_1(CACHE) AMD_GRID_LOAD(1, CACHE)
 #define AMD_GRID_LOADS_4(CACHE)  AMD_GRID_LOADS_2(CACHE) AMD_GRID_LOAD(2, CACHE) AMD_GRID_LOAD(3, CACHE)
-#define AMD_GRID_LOADS_8(CACHE)  AMD_GRID_LOADS_4(CACHE) AMD_GRID_LOAD(4, CACHE) AMD_GRID_LOAD(5, CACHE) \
-                                 AMD_GRID_LOAD(6, CACHE) AMD_GRID_LOAD(7, CACHE)
-#define AMD_GRID_LOADS_16(CACHE) AMD_GRID_LOADS_8(CACHE) AMD_GRID_LOAD(8, CACHE) AMD_GRID_LOAD(9, CACHE) \
-                                 AMD_GRID_LOAD(10, CACHE) AMD_GRID_LOAD(11, CACHE) AMD_GRID_LOAD(12, CACHE) \
-                                 AMD_GRID_LOAD(13, CACHE) AMD_GRID_LOAD(14, CACHE) AMD_GRID_LOAD(15, CACHE)
+#define AMD_GRID_LOADS_8(CACHE)  AMD_GRID_LOADS_4(CACHE) AMD_GRID_LOAD(4, CACHE) AMD_GRID_LOAD(5, CACHE) AMD_GRID_LOAD(6, CACHE) AMD_GRID_LOAD(7, CACHE)
+#define AMD_GRID_LOADS_16(CACHE) AMD_GRID_LOADS_8(CACHE) AMD_GRID_LOAD(8, CACHE) AMD_GRID_LOAD(9, CACHE) AMD_GRID_LOAD(10, CACHE) AMD_GRID_LOAD(11, CACHE) AMD_GRID_LOAD(12, CACHE) AMD_GRID_LOAD(13, CACHE) AMD_GRID_LOAD(14, CACHE) AMD_GRID_LOAD(15, CACHE)
 
 #define AMD_GRID_ADDRESSES_1(p)  "v"(p[0])
 #define AMD_GRID_ADDRESSES_2(p)  AMD_GRID_ADDRESSES_1(p), "v"(p[1])
 #define AMD_GRID_ADDRESSES_4(p)  AMD_GRID_ADDRESSES_2(p), "v"(p[2]), "v"(p[3])
 #define AMD_GRID_ADDRESSES_8(p)  AMD_GRID_ADDRESSES_4(p), "v"(p[4]), "v"(p[5]), "v"(p[6]), "v"(p[7])
-#define AMD_GRID_ADDRESSES_16(p) AMD_GRID_ADDRESSES_8(p), "v"(p[8]), "v"(p[9]), "v"(p[10]), "v"(p[11]), \
-                                 "v"(p[12]), "v"(p[13]), "v"(p[14]), "v"(p[15])
+#define AMD_GRID_ADDRESSES_16(p) AMD_GRID_ADDRESSES_8(p), "v"(p[8]), "v"(p[9]), "v"(p[10]), "v"(p[11]), "v"(p[12]), "v"(p[13]), "v"(p[14]), "v"(p[15])
 
 // asm with N loads from the addresses p[0..N-1], then the wait; CACHE is the cache policy of the loads
 #define AMD_GRID_BATCH(N, CACHE, p) \
