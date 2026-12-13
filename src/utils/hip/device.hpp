@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstring>
 #include <optional>
 #include <string>
 #include <hip/hip_runtime.h>
@@ -308,6 +309,26 @@ namespace util {
      */
     inline uint32_t getNumberOfCoresPerSM() {
         static uint32_t coresPerSM = []() -> uint32_t {
+            #ifdef __HIP_PLATFORM_AMD__
+            // AMD (GCN/RDNA/CDNA 1-4): 64 FP32 ALUs ("stream processors") per CU
+            //
+            // AMD CDNA 5 moved from Wave64 to Wave32 and replaced the 32 CUs per XCD by 32 Workgroup Processors (WGPs), where each WGP has 4 32-thread SIMD lanes.
+            // Unlike RDNA-based GPUs, a WPG in CDNA 5 is not comprised of 2 CUs that can work independantly from one another (WGP_MODE not defined for gfx1250: https://github.com/llvm/llvm-project/blob/main/llvm/lib/Target/AMDGPU/Disassembler/AMDGPUDisassembler.cpp#L2760)
+            int device = 0;
+            if (hipGetDevice(&device) != hipSuccess)
+                return 64u; // works for CDNA 1-4
+            hipDeviceProp_t prop;
+            if (hipGetDeviceProperties(&prop, device) != hipSuccess)
+                return 64u; // works for CDNA 1-4
+
+            // CDNA 5: LLVM target prefix is gfx125
+            if (std::strncmp(prop.gcnArchName, "gfx125"))
+                return 128u; // 4 SIMDs * 32 lanes per SIMD
+            // CDNA 1-4
+            return 64u;
+            #endif
+
+            #ifdef __HIP_PLATFORM_NVIDIA__
             int device = 0;
             int maj = 0;
             int min = 0;
@@ -316,24 +337,8 @@ namespace util {
             if (hipGetDevice(&device) != hipSuccess ||
                 hipDeviceGetAttribute(&maj, hipDeviceAttributeComputeCapabilityMajor, device) != hipSuccess ||
                 hipDeviceGetAttribute(&min, hipDeviceAttributeComputeCapabilityMinor, device) != hipSuccess) {
-                #if defined(__HIP_PLATFORM_AMD__)
-                    return 64u; // works for CDNA 1-4
-                #elif defined(__HIP_PLATFORM_NVIDIA__)
-                    return 128u; // safe default for modern NVIDIA (Turing/Ampere/Ada)
-                #endif
+                return 128u; // safe default for modern NVIDIA (Turing/Ampere/Ada)
             }
-            #ifdef __HIP_PLATFORM_AMD__
-            // AMD (GCN/RDNA/CDNA 1-4): 64 FP32 ALUs ("stream processors") per CU
-            //
-            // AMD CDNA 5 moved from Wave64 to Wave32 and replaced the 32 CUs per XCD by 32 Workgroup Processors (WGPs), where each WGP has 4 32-thread SIMD lanes.
-            // Unlike RDNA-based GPUs, a WPG in CDNA 5 is not comprised of 2 CUs that can work independantly from one another (WGP_MODE not defined for gfx1250: https://github.com/llvm/llvm-project/blob/main/llvm/lib/Target/AMDGPU/Disassembler/AMDGPUDisassembler.cpp#L2760)
-            if (maj == 12 && min == 5) // 12.5 -> CDNA 5
-                return 128u; // 4 SIMDs * 32 lanes per SIMD
-            else
-                return 64u;
-            #endif
-
-            #ifdef __HIP_PLATFORM_NVIDIA__
             // Returns FP32 "CUDA cores" per SM, by compute capability.
             // see https://github.com/NVIDIA/cuda-samples/blob/master/Common/helper_cuda.h#L646 for reference (_ConvertSMVer2Cores)
             switch (maj) {
