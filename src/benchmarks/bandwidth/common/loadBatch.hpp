@@ -30,28 +30,29 @@ static constexpr uint32_t SHARED_BATCH_PADDING_BYTES = 4096;
 // As the wait is inside the same asm, the compiler never uses them while a load can still write them.
 // The asm text has to be a string literal, so the macros below write the N loads out.
 
-// LOAD(offset) at the byte offsets 0, 128, 256, ... (single block: one address, the loads differ in the offset)
-#define AMD_OFFSETS_1(LOAD)   LOAD(0)
-#define AMD_OFFSETS_2(LOAD)   AMD_OFFSETS_1(LOAD) LOAD(128)
-#define AMD_OFFSETS_4(LOAD)   AMD_OFFSETS_2(LOAD) LOAD(256) LOAD(384)
-#define AMD_OFFSETS_8(LOAD)   AMD_OFFSETS_4(LOAD) LOAD(512) LOAD(640) LOAD(768) LOAD(896)
-#define AMD_OFFSETS_16(LOAD)  AMD_OFFSETS_8(LOAD) LOAD(1024) LOAD(1152) LOAD(1280) LOAD(1408) LOAD(1536) LOAD(1664) LOAD(1792) LOAD(1920)
-#define AMD_OFFSETS_32(LOAD)  AMD_OFFSETS_16(LOAD) LOAD(2048) LOAD(2176) LOAD(2304) LOAD(2432) LOAD(2560) LOAD(2688) LOAD(2816) LOAD(2944) LOAD(3072) LOAD(3200) LOAD(3328) LOAD(3456) LOAD(3584) LOAD(3712) LOAD(3840) LOAD(3968)
-#define AMD_OFFSETS_64(LOAD)  AMD_OFFSETS_32(LOAD) AMD_OFFSETS_32(LOAD)
-#define AMD_OFFSETS_128(LOAD) AMD_OFFSETS_64(LOAD) AMD_OFFSETS_64(LOAD)
+// INSTR is the load instruction up to its offset; it is repeated with the byte offsets 0, 128, 256, ... (single block: one address, the loads differ in the offset)
+// e.g. AMD_OFFSETS_2("ds_read_b128 v[20:23], %0 offset:") = "ds_read_b128 v[20:23], %0 offset:0\n\t" "ds_read_b128 v[20:23], %0 offset:128\n\t"
+#define AMD_OFFSETS_1(INSTR)   INSTR "0\n\t"
+#define AMD_OFFSETS_2(INSTR)   AMD_OFFSETS_1(INSTR) INSTR "128\n\t"
+#define AMD_OFFSETS_4(INSTR)   AMD_OFFSETS_2(INSTR) INSTR "256\n\t" INSTR "384\n\t"
+#define AMD_OFFSETS_8(INSTR)   AMD_OFFSETS_4(INSTR) INSTR "512\n\t" INSTR "640\n\t" INSTR "768\n\t" INSTR "896\n\t"
+#define AMD_OFFSETS_16(INSTR)  AMD_OFFSETS_8(INSTR) INSTR "1024\n\t" INSTR "1152\n\t" INSTR "1280\n\t" INSTR "1408\n\t" INSTR "1536\n\t" INSTR "1664\n\t" INSTR "1792\n\t" INSTR "1920\n\t"
+#define AMD_OFFSETS_32(INSTR)  AMD_OFFSETS_16(INSTR) INSTR "2048\n\t" INSTR "2176\n\t" INSTR "2304\n\t" INSTR "2432\n\t" INSTR "2560\n\t" INSTR "2688\n\t" INSTR "2816\n\t" INSTR "2944\n\t" INSTR "3072\n\t" INSTR "3200\n\t" INSTR "3328\n\t" INSTR "3456\n\t" INSTR "3584\n\t" INSTR "3712\n\t" INSTR "3840\n\t" INSTR "3968\n\t"
+#define AMD_OFFSETS_64(INSTR)  AMD_OFFSETS_32(INSTR) AMD_OFFSETS_32(INSTR)
+#define AMD_OFFSETS_128(INSTR) AMD_OFFSETS_64(INSTR) AMD_OFFSETS_64(INSTR)
 
-// asm with N loads LOAD(offset) from address (operand %0), then WAIT; the clobbers are the registers the loads write
-#define AMD_SINGLE_BLOCK_BATCH(N, LOAD, WAIT, address, ...) \
-    if constexpr ((N) == 1)   { asm volatile (AMD_OFFSETS_1(LOAD) WAIT : : address : "memory", __VA_ARGS__); } \
-    if constexpr ((N) == 2)   { asm volatile (AMD_OFFSETS_2(LOAD) WAIT : : address : "memory", __VA_ARGS__); } \
-    if constexpr ((N) == 4)   { asm volatile (AMD_OFFSETS_4(LOAD) WAIT : : address : "memory", __VA_ARGS__); } \
-    if constexpr ((N) == 8)   { asm volatile (AMD_OFFSETS_8(LOAD) WAIT : : address : "memory", __VA_ARGS__); } \
-    if constexpr ((N) == 16)  { asm volatile (AMD_OFFSETS_16(LOAD) WAIT : : address : "memory", __VA_ARGS__); } \
-    if constexpr ((N) == 32)  { asm volatile (AMD_OFFSETS_32(LOAD) WAIT : : address : "memory", __VA_ARGS__); } \
-    if constexpr ((N) == 64)  { asm volatile (AMD_OFFSETS_64(LOAD) WAIT : : address : "memory", __VA_ARGS__); } \
-    if constexpr ((N) == 128) { asm volatile (AMD_OFFSETS_128(LOAD) WAIT : : address : "memory", __VA_ARGS__); }
+// asm with N loads INSTR from address (operand %0), then WAIT; the clobbers are the registers the loads write
+#define AMD_SINGLE_BLOCK_BATCH(N, INSTR, WAIT, address, ...) \
+    if constexpr ((N) == 1)   { asm volatile (AMD_OFFSETS_1(INSTR) WAIT : : address : "memory", __VA_ARGS__); } \
+    if constexpr ((N) == 2)   { asm volatile (AMD_OFFSETS_2(INSTR) WAIT : : address : "memory", __VA_ARGS__); } \
+    if constexpr ((N) == 4)   { asm volatile (AMD_OFFSETS_4(INSTR) WAIT : : address : "memory", __VA_ARGS__); } \
+    if constexpr ((N) == 8)   { asm volatile (AMD_OFFSETS_8(INSTR) WAIT : : address : "memory", __VA_ARGS__); } \
+    if constexpr ((N) == 16)  { asm volatile (AMD_OFFSETS_16(INSTR) WAIT : : address : "memory", __VA_ARGS__); } \
+    if constexpr ((N) == 32)  { asm volatile (AMD_OFFSETS_32(INSTR) WAIT : : address : "memory", __VA_ARGS__); } \
+    if constexpr ((N) == 64)  { asm volatile (AMD_OFFSETS_64(INSTR) WAIT : : address : "memory", __VA_ARGS__); } \
+    if constexpr ((N) == 128) { asm volatile (AMD_OFFSETS_128(INSTR) WAIT : : address : "memory", __VA_ARGS__); }
 
-// Multiple blocks: load k reads from its own address p[k] (operand %k)
+// Multiple blocks: load k reads from its own address src + k * stride (operand %k)
 #define AMD_GRID_LOAD(k, CACHE) "flat_load_dwordx4 v[20:23], %" #k " " CACHE "\n\t"
 
 #define AMD_GRID_LOADS_1(CACHE)  AMD_GRID_LOAD(0, CACHE)
@@ -60,30 +61,28 @@ static constexpr uint32_t SHARED_BATCH_PADDING_BYTES = 4096;
 #define AMD_GRID_LOADS_8(CACHE)  AMD_GRID_LOADS_4(CACHE) AMD_GRID_LOAD(4, CACHE) AMD_GRID_LOAD(5, CACHE) AMD_GRID_LOAD(6, CACHE) AMD_GRID_LOAD(7, CACHE)
 #define AMD_GRID_LOADS_16(CACHE) AMD_GRID_LOADS_8(CACHE) AMD_GRID_LOAD(8, CACHE) AMD_GRID_LOAD(9, CACHE) AMD_GRID_LOAD(10, CACHE) AMD_GRID_LOAD(11, CACHE) AMD_GRID_LOAD(12, CACHE) AMD_GRID_LOAD(13, CACHE) AMD_GRID_LOAD(14, CACHE) AMD_GRID_LOAD(15, CACHE)
 
-#define AMD_GRID_ADDRESSES_1(p)  "v"(p[0])
-#define AMD_GRID_ADDRESSES_2(p)  AMD_GRID_ADDRESSES_1(p), "v"(p[1])
-#define AMD_GRID_ADDRESSES_4(p)  AMD_GRID_ADDRESSES_2(p), "v"(p[2]), "v"(p[3])
-#define AMD_GRID_ADDRESSES_8(p)  AMD_GRID_ADDRESSES_4(p), "v"(p[4]), "v"(p[5]), "v"(p[6]), "v"(p[7])
-#define AMD_GRID_ADDRESSES_16(p) AMD_GRID_ADDRESSES_8(p), "v"(p[8]), "v"(p[9]), "v"(p[10]), "v"(p[11]), "v"(p[12]), "v"(p[13]), "v"(p[14]), "v"(p[15])
+#define AMD_GRID_ADDRESSES_1(src, stride)  "v"(src + 0 * stride)
+#define AMD_GRID_ADDRESSES_2(src, stride)  AMD_GRID_ADDRESSES_1(src, stride), "v"(src + 1 * stride)
+#define AMD_GRID_ADDRESSES_4(src, stride)  AMD_GRID_ADDRESSES_2(src, stride), "v"(src + 2 * stride), "v"(src + 3 * stride)
+#define AMD_GRID_ADDRESSES_8(src, stride)  AMD_GRID_ADDRESSES_4(src, stride), "v"(src + 4 * stride), "v"(src + 5 * stride), "v"(src + 6 * stride), "v"(src + 7 * stride)
+#define AMD_GRID_ADDRESSES_16(src, stride) AMD_GRID_ADDRESSES_8(src, stride), "v"(src + 8 * stride), "v"(src + 9 * stride), "v"(src + 10 * stride), "v"(src + 11 * stride), "v"(src + 12 * stride), "v"(src + 13 * stride), "v"(src + 14 * stride), "v"(src + 15 * stride)
 
-// asm with N loads from the addresses p[0..N-1], then the wait; CACHE is the cache policy of the loads
-#define AMD_GRID_BATCH(N, CACHE, p) \
-    if constexpr ((N) == 1)  { asm volatile (AMD_GRID_LOADS_1(CACHE) "s_waitcnt vmcnt(0)\n\t" : : AMD_GRID_ADDRESSES_1(p) : "memory", "v20", "v21", "v22", "v23"); } \
-    if constexpr ((N) == 2)  { asm volatile (AMD_GRID_LOADS_2(CACHE) "s_waitcnt vmcnt(0)\n\t" : : AMD_GRID_ADDRESSES_2(p) : "memory", "v20", "v21", "v22", "v23"); } \
-    if constexpr ((N) == 4)  { asm volatile (AMD_GRID_LOADS_4(CACHE) "s_waitcnt vmcnt(0)\n\t" : : AMD_GRID_ADDRESSES_4(p) : "memory", "v20", "v21", "v22", "v23"); } \
-    if constexpr ((N) == 8)  { asm volatile (AMD_GRID_LOADS_8(CACHE) "s_waitcnt vmcnt(0)\n\t" : : AMD_GRID_ADDRESSES_8(p) : "memory", "v20", "v21", "v22", "v23"); } \
-    if constexpr ((N) == 16) { asm volatile (AMD_GRID_LOADS_16(CACHE) "s_waitcnt vmcnt(0)\n\t" : : AMD_GRID_ADDRESSES_16(p) : "memory", "v20", "v21", "v22", "v23"); }
+// asm with N loads from the addresses src, src + stride, ..., then the wait; CACHE is the cache policy of the loads
+#define AMD_GRID_BATCH(N, CACHE, src, stride) \
+    if constexpr ((N) == 1)  { asm volatile (AMD_GRID_LOADS_1(CACHE) "s_waitcnt vmcnt(0)\n\t" : : AMD_GRID_ADDRESSES_1(src, stride) : "memory", "v20", "v21", "v22", "v23"); } \
+    if constexpr ((N) == 2)  { asm volatile (AMD_GRID_LOADS_2(CACHE) "s_waitcnt vmcnt(0)\n\t" : : AMD_GRID_ADDRESSES_2(src, stride) : "memory", "v20", "v21", "v22", "v23"); } \
+    if constexpr ((N) == 4)  { asm volatile (AMD_GRID_LOADS_4(CACHE) "s_waitcnt vmcnt(0)\n\t" : : AMD_GRID_ADDRESSES_4(src, stride) : "memory", "v20", "v21", "v22", "v23"); } \
+    if constexpr ((N) == 8)  { asm volatile (AMD_GRID_LOADS_8(CACHE) "s_waitcnt vmcnt(0)\n\t" : : AMD_GRID_ADDRESSES_8(src, stride) : "memory", "v20", "v21", "v22", "v23"); } \
+    if constexpr ((N) == 16) { asm volatile (AMD_GRID_LOADS_16(CACHE) "s_waitcnt vmcnt(0)\n\t" : : AMD_GRID_ADDRESSES_16(src, stride) : "memory", "v20", "v21", "v22", "v23"); }
 #endif
 
 
 // Shared memory batch. AMD: address is the byte address in the LDS. NVIDIA: address is in the shared state space (cvta.to.shared); all four words are used and all addresses differ, otherwise the compiler narrows or merges the loads.
 #ifdef __HIP_PLATFORM_AMD__
-#define AMD_SHARED_LOAD(offset) "ds_read_b128 v[20:23], %0 offset:" #offset "\n\t"
-
 template <uint32_t LoadsPerBatch>
 __device__ __forceinline__ void amdSharedLoadBatch(uint32_t address)
 {
-    AMD_SINGLE_BLOCK_BATCH(LoadsPerBatch, AMD_SHARED_LOAD, "s_waitcnt lgkmcnt(0)\n\t", "v"(address), "v20", "v21", "v22", "v23")
+    AMD_SINGLE_BLOCK_BATCH(LoadsPerBatch, "ds_read_b128 v[20:23], %0 offset:", "s_waitcnt lgkmcnt(0)\n\t", "v"(address), "v20", "v21", "v22", "v23")
 }
 #endif
 
@@ -114,14 +113,8 @@ __device__ __forceinline__ uint32_t nvidiaSharedLoadBatch(uint64_t address)
 template <uint32_t LoadsPerBatch, bool BypassL1>
 __device__ __forceinline__ void amdGridLoadBatch(const uint32v4 *src, size_t gridStride)
 {
-    const uint32v4 *p[LoadsPerBatch];
-
-    // Fills p[] without a loop at runtime, so the addresses stay in registers for the asm operands (the compiler does this alone today, the pragma makes it certain)
-    #pragma unroll
-    for (uint32_t k = 0; k < LoadsPerBatch; ++k) { p[k] = src + k * gridStride; }
-
-    if constexpr (BypassL1) { AMD_GRID_BATCH(LoadsPerBatch, GLC, p) }
-    else                    { AMD_GRID_BATCH(LoadsPerBatch, "", p) }
+    if constexpr (BypassL1) { AMD_GRID_BATCH(LoadsPerBatch, GLC, src, gridStride) }
+    else                    { AMD_GRID_BATCH(LoadsPerBatch, "", src, gridStride) }
 }
 #endif
 

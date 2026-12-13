@@ -14,13 +14,11 @@ static_assert(MIN_REPS % MAX_LOADS_PER_BATCH_SINGLE_BLOCK == 0 && WARMUP_REPS % 
 
 
 #ifdef __HIP_PLATFORM_AMD__
-#define AMD_SCALAR_LOAD(offset) "s_load_dwordx16 s[40:55], %0, " #offset "\n\t"
-
 // All loads write s40-s55 (the data is not used) and the wait is in the same asm, so the compiler cannot reuse these registers while the loads are in flight
 template <uint32_t LoadsPerBatch>
 __device__ __forceinline__ void amdScalarLoadBatch(const uint32v16 *src)
 {
-    AMD_SINGLE_BLOCK_BATCH(LoadsPerBatch, AMD_SCALAR_LOAD, "s_waitcnt lgkmcnt(0)\n\t", "s"(src),
+    AMD_SINGLE_BLOCK_BATCH(LoadsPerBatch, "s_load_dwordx16 s[40:55], %0, ", "s_waitcnt lgkmcnt(0)\n\t", "s"(src),
         "s40", "s41", "s42", "s43", "s44", "s45", "s46", "s47", "s48", "s49", "s50", "s51", "s52", "s53", "s54", "s55")
 }
 #endif

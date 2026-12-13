@@ -16,13 +16,11 @@ static_assert(MIN_REPS % MAX_LOADS_PER_BATCH_SINGLE_BLOCK == 0 && WARMUP_REPS % 
 
 
 #ifdef __HIP_PLATFORM_AMD__
-#define AMD_L1_LOAD(offset) "flat_load_dwordx4 v[20:23], %0 offset:" #offset "\n\t"
-
 // All loads write v20-v23 (the data is not used)
 template <uint32_t LoadsPerBatch>
 __device__ __forceinline__ void amdL1LoadBatch(const uint32v4 *src)
 {
-    AMD_SINGLE_BLOCK_BATCH(LoadsPerBatch, AMD_L1_LOAD, "s_waitcnt vmcnt(0)\n\t", "v"(src), "v20", "v21", "v22", "v23")
+    AMD_SINGLE_BLOCK_BATCH(LoadsPerBatch, "flat_load_dwordx4 v[20:23], %0 offset:", "s_waitcnt vmcnt(0)\n\t", "v"(src), "v20", "v21", "v22", "v23")
 }
 #endif
 
