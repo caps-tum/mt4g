@@ -1,6 +1,6 @@
 #include "benchmarks/benchmark.hpp"
-#include "benchmarks/bandwidth/loadBatch.hpp"
-#include "benchmarks/bandwidth/bandwidthSweep.hpp"
+#include "benchmarks/bandwidth/common/loadBatch.hpp"
+#include "benchmarks/bandwidth/common/bandwidthSweep.hpp"
 #include "utils/util.hpp"
 
 #include <vector>
@@ -85,7 +85,6 @@ static auto sharedReadBandwidthKernelFor(uint32_t loadsPerBatch)
 static std::tuple<double, double> sharedReadBandwidthLauncher(uint32_t arraySizeBytes, uint32_t numThreads, uint32_t loadsPerBatch, size_t reps)
 {
     const uint32_t numElements = arraySizeBytes / sizeof(uint32v4);
-    const auto kernel = sharedReadBandwidthKernelFor(loadsPerBatch);
 
     uint32_t *d_dstArr = util::allocateGPUMemory<uint32_t>(numThreads);
     uint64_t *d_timingResult = util::allocateGPUMemory<uint64_t>(1);
@@ -93,14 +92,14 @@ static std::tuple<double, double> sharedReadBandwidthLauncher(uint32_t arraySize
     double timeS = 0.0;
 
     // warm up; a block size that needs more registers than available does not launch
-    kernel<<<1, numThreads, arraySizeBytes + SHARED_BATCH_PADDING_BYTES>>>(d_dstArr, d_timingResult, numElements, WARMUP_REPS);
+    sharedReadBandwidthKernelFor(loadsPerBatch)<<<1, numThreads, arraySizeBytes + SHARED_BATCH_PADDING_BYTES>>>(d_dstArr, d_timingResult, numElements, WARMUP_REPS);
     const hipError_t launchError = hipGetLastError();
 
     if (launchError != hipErrorLaunchOutOfResources)
     {
         util::hipCheck(launchError);
 
-        kernel<<<1, numThreads, arraySizeBytes + SHARED_BATCH_PADDING_BYTES>>>(d_dstArr, d_timingResult, numElements, reps);
+        sharedReadBandwidthKernelFor(loadsPerBatch)<<<1, numThreads, arraySizeBytes + SHARED_BATCH_PADDING_BYTES>>>(d_dstArr, d_timingResult, numElements, reps);
         util::hipCheck(hipGetLastError());
         util::hipCheck(hipStreamSynchronize(0));
         timeS = globalTimerSeconds(d_timingResult);

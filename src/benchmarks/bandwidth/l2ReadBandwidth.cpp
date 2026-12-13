@@ -1,6 +1,6 @@
 #include "benchmarks/benchmark.hpp"
-#include "benchmarks/bandwidth/loadBatch.hpp"
-#include "benchmarks/bandwidth/bandwidthSweep.hpp"
+#include "benchmarks/bandwidth/common/loadBatch.hpp"
+#include "benchmarks/bandwidth/common/bandwidthSweep.hpp"
 #include "utils/util.hpp"
 
 #include <vector>
@@ -55,8 +55,6 @@ static auto l2ReadBandwidthKernelFor(uint32_t loadsPerBatch)
 
 static std::tuple<double, double> l2ReadBandwidthLauncher(size_t arraySizeBytes, uint32_t numBlocks, uint32_t numThreads, uint32_t loadsPerBatch, size_t reps) 
 { 
-    const auto kernel = l2ReadBandwidthKernelFor(loadsPerBatch);
-
     // Initialize device Arrays
     // sizeof(uint32v4) = 16 bytes -> allows us to load 4 integers with one instruction -> probability 
     // of the bandwidth being limited by the memory bandwidth rather than compute is considerably higher
@@ -64,7 +62,7 @@ static std::tuple<double, double> l2ReadBandwidthLauncher(size_t arraySizeBytes,
     uint32_t *d_dstArr = util::allocateGPUMemory<uint32_t>(numThreads);
 
     // warm up L2
-    kernel<<<numBlocks, numThreads>>>(d_dstArr, d_srcArr, arraySizeBytes / sizeof(uint32v4), WARMUP_REPS);
+    l2ReadBandwidthKernelFor(loadsPerBatch)<<<numBlocks, numThreads>>>(d_dstArr, d_srcArr, arraySizeBytes / sizeof(uint32v4), WARMUP_REPS);
     util::hipCheck(hipGetLastError());
     
     // Use events to measure timings
@@ -73,7 +71,7 @@ static std::tuple<double, double> l2ReadBandwidthLauncher(size_t arraySizeBytes,
 
     util::hipCheck(hipDeviceSynchronize());
     util::hipCheck(hipEventRecord(start));
-    kernel<<<numBlocks, numThreads>>>(d_dstArr, d_srcArr, arraySizeBytes / sizeof(uint32v4), reps);
+    l2ReadBandwidthKernelFor(loadsPerBatch)<<<numBlocks, numThreads>>>(d_dstArr, d_srcArr, arraySizeBytes / sizeof(uint32v4), reps);
     util::hipCheck(hipGetLastError());
     util::hipCheck(hipEventRecord(end));
     util::hipCheck(hipDeviceSynchronize());

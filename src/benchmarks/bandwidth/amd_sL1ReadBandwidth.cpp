@@ -1,6 +1,6 @@
 #include "benchmarks/benchmark.hpp"
-#include "benchmarks/bandwidth/loadBatch.hpp"
-#include "benchmarks/bandwidth/bandwidthSweep.hpp"
+#include "benchmarks/bandwidth/common/loadBatch.hpp"
+#include "benchmarks/bandwidth/common/bandwidthSweep.hpp"
 #include "utils/util.hpp"
 
 #include <vector>
@@ -16,8 +16,7 @@ static_assert(MIN_REPS % MAX_LOADS_PER_BATCH_SINGLE_BLOCK == 0 && WARMUP_REPS % 
 #ifdef __HIP_PLATFORM_AMD__
 #define AMD_SCALAR_LOAD(offset) "s_load_dwordx16 s[40:55], %0, " #offset "\n\t"
 
-// All loads write s40-s55 (the data is not used) and the wait is in the same asm,
-// so the compiler cannot reuse these registers while the loads are in flight
+// All loads write s40-s55 (the data is not used) and the wait is in the same asm, so the compiler cannot reuse these registers while the loads are in flight
 template <uint32_t LoadsPerBatch>
 __device__ __forceinline__ void amdScalarLoadBatch(const uint32v16 *src)
 {
@@ -84,7 +83,6 @@ static auto sL1ReadBandwidthKernelFor(uint32_t loadsPerBatch)
 static std::tuple<double, double> sL1ReadBandwidthLauncher(size_t arraySizeBytes, uint32_t numThreads, uint32_t loadsPerBatch, size_t reps)
 {
     const uint32_t numElements = arraySizeBytes / sizeof(uint32v16);
-    const auto kernel = sL1ReadBandwidthKernelFor(loadsPerBatch);
 
     uint32v16 *d_srcArr = util::allocateGPUMemory<uint32v16>((arraySizeBytes + BATCH_PADDING_BYTES) / sizeof(uint32v16));
     uint64_t *d_timingResult = util::allocateGPUMemory<uint64_t>(1);
@@ -92,14 +90,14 @@ static std::tuple<double, double> sL1ReadBandwidthLauncher(size_t arraySizeBytes
     double timeS = 0.0;
 
     // warm up; a block size that needs more registers than available does not launch
-    kernel<<<1, numThreads>>>(d_srcArr, d_timingResult, util::getWarpSize(), numElements, WARMUP_REPS);
+    sL1ReadBandwidthKernelFor(loadsPerBatch)<<<1, numThreads>>>(d_srcArr, d_timingResult, util::getWarpSize(), numElements, WARMUP_REPS);
     const hipError_t launchError = hipGetLastError();
 
     if (launchError != hipErrorLaunchOutOfResources)
     {
         util::hipCheck(launchError);
 
-        kernel<<<1, numThreads>>>(d_srcArr, d_timingResult, util::getWarpSize(), numElements, reps);
+        sL1ReadBandwidthKernelFor(loadsPerBatch)<<<1, numThreads>>>(d_srcArr, d_timingResult, util::getWarpSize(), numElements, reps);
         util::hipCheck(hipGetLastError());
         util::hipCheck(hipStreamSynchronize(0));
         timeS = globalTimerSeconds(d_timingResult);

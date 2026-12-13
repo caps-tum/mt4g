@@ -1,6 +1,6 @@
 #include "benchmarks/benchmark.hpp"
-#include "benchmarks/bandwidth/loadBatch.hpp"
-#include "benchmarks/bandwidth/bandwidthSweep.hpp"
+#include "benchmarks/bandwidth/common/loadBatch.hpp"
+#include "benchmarks/bandwidth/common/bandwidthSweep.hpp"
 #include "utils/util.hpp"
 
 #include <vector>
@@ -21,6 +21,7 @@ __device__ __forceinline__ uint32_t nvidiaReadOnlyLoadBatch(const uint32v4 *src)
 {
     uint32_t dummy = 0;
 
+    // Writes out the N loads one after another, with no loop counter or branch between them (without it, the compiler keeps a loop of 16 loads per iteration for N = 128)
     #pragma unroll
     for (uint32_t k = 0; k < LoadsPerBatch; ++k)
     {
@@ -91,7 +92,6 @@ static auto readOnlyReadBandwidthKernelFor(uint32_t loadsPerBatch)
 static std::tuple<double, double> readOnlyReadBandwidthLauncher(size_t arraySizeBytes, uint32_t numThreads, uint32_t loadsPerBatch, size_t reps)
 {
     const size_t numElements = arraySizeBytes / sizeof(uint32v4);
-    const auto kernel = readOnlyReadBandwidthKernelFor(loadsPerBatch);
 
     uint32v4 *d_srcArr = util::allocateGPUMemory<uint32v4>((arraySizeBytes + BATCH_PADDING_BYTES) / sizeof(uint32v4));
     uint32_t *d_dstArr = util::allocateGPUMemory<uint32_t>(numThreads);
@@ -100,14 +100,14 @@ static std::tuple<double, double> readOnlyReadBandwidthLauncher(size_t arraySize
     double timeS = 0.0;
 
     // warm up; a block size that needs more registers than available does not launch
-    kernel<<<1, numThreads>>>(d_dstArr, d_srcArr, d_timingResult, numElements, WARMUP_REPS);
+    readOnlyReadBandwidthKernelFor(loadsPerBatch)<<<1, numThreads>>>(d_dstArr, d_srcArr, d_timingResult, numElements, WARMUP_REPS);
     const hipError_t launchError = hipGetLastError();
 
     if (launchError != hipErrorLaunchOutOfResources)
     {
         util::hipCheck(launchError);
 
-        kernel<<<1, numThreads>>>(d_dstArr, d_srcArr, d_timingResult, numElements, reps);
+        readOnlyReadBandwidthKernelFor(loadsPerBatch)<<<1, numThreads>>>(d_dstArr, d_srcArr, d_timingResult, numElements, reps);
         util::hipCheck(hipGetLastError());
         util::hipCheck(hipStreamSynchronize(0));
         timeS = globalTimerSeconds(d_timingResult);

@@ -1,6 +1,6 @@
 #include "benchmarks/benchmark.hpp"
-#include "benchmarks/bandwidth/loadBatch.hpp"
-#include "benchmarks/bandwidth/bandwidthSweep.hpp"
+#include "benchmarks/bandwidth/common/loadBatch.hpp"
+#include "benchmarks/bandwidth/common/bandwidthSweep.hpp"
 #include "utils/util.hpp"
 
 #include <vector>
@@ -52,13 +52,11 @@ static auto l3ReadBandwidthKernelFor(uint32_t loadsPerBatch)
 
 static std::tuple<double, double> l3ReadBandwidthLauncher(size_t arraySizeBytes, uint32_t numBlocks, uint32_t numThreads, uint32_t loadsPerBatch, size_t reps, util::AllocatorType allocType = util::AllocatorType::HipMalloc)
 {
-    const auto kernel = l3ReadBandwidthKernelFor(loadsPerBatch);
-
     uint32v4* d_srcArr = util::allocateMemory<uint32v4>(arraySizeBytes / sizeof(uint32v4), allocType);
     uint32_t* d_dstArr = util::allocateGPUMemory<uint32_t>(numThreads);
 
     // warm up
-    kernel<<<numBlocks, numThreads>>>(d_dstArr, d_srcArr, arraySizeBytes / sizeof(uint32v4), WARMUP_REPS);
+    l3ReadBandwidthKernelFor(loadsPerBatch)<<<numBlocks, numThreads>>>(d_dstArr, d_srcArr, arraySizeBytes / sizeof(uint32v4), WARMUP_REPS);
     util::hipCheck(hipGetLastError());
 
     auto start = util::createHipEvent();
@@ -66,7 +64,7 @@ static std::tuple<double, double> l3ReadBandwidthLauncher(size_t arraySizeBytes,
 
     util::hipCheck(hipDeviceSynchronize());
     util::hipCheck(hipEventRecord(start));
-    kernel<<<numBlocks, numThreads>>>(d_dstArr, d_srcArr, arraySizeBytes / sizeof(uint32v4), reps);
+    l3ReadBandwidthKernelFor(loadsPerBatch)<<<numBlocks, numThreads>>>(d_dstArr, d_srcArr, arraySizeBytes / sizeof(uint32v4), reps);
     util::hipCheck(hipGetLastError());
     util::hipCheck(hipEventRecord(end));
     util::hipCheck(hipDeviceSynchronize());

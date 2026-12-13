@@ -1,6 +1,6 @@
 #include "benchmarks/benchmark.hpp"
-#include "benchmarks/bandwidth/loadBatch.hpp"
-#include "benchmarks/bandwidth/bandwidthSweep.hpp"
+#include "benchmarks/bandwidth/common/loadBatch.hpp"
+#include "benchmarks/bandwidth/common/bandwidthSweep.hpp"
 #include "utils/util.hpp"
 
 #include <vector>
@@ -87,22 +87,20 @@ static auto sharedReadBandwidthStaticKernelFor(uint32_t loadsPerBatch)
 // One block, timed inside the kernel with the constant-rate timer, so the launch overhead is not measured
 static std::tuple<double, double> sharedReadBandwidthStaticLauncher(uint32_t numThreads, uint32_t loadsPerBatch, size_t reps)
 {
-    const auto kernel = sharedReadBandwidthStaticKernelFor(loadsPerBatch);
-
     uint32_t *d_dstArr = util::allocateGPUMemory<uint32_t>(numThreads);
     uint64_t *d_timingResult = util::allocateGPUMemory<uint64_t>(1);
 
     double timeS = 0.0;
 
     // warm up; a block size that needs more registers than available does not launch
-    kernel<<<1, numThreads>>>(d_dstArr, d_timingResult, WARMUP_REPS);
+    sharedReadBandwidthStaticKernelFor(loadsPerBatch)<<<1, numThreads>>>(d_dstArr, d_timingResult, WARMUP_REPS);
     const hipError_t launchError = hipGetLastError();
 
     if (launchError != hipErrorLaunchOutOfResources)
     {
         util::hipCheck(launchError);
 
-        kernel<<<1, numThreads>>>(d_dstArr, d_timingResult, reps);
+        sharedReadBandwidthStaticKernelFor(loadsPerBatch)<<<1, numThreads>>>(d_dstArr, d_timingResult, reps);
         util::hipCheck(hipGetLastError());
         util::hipCheck(hipStreamSynchronize(0));
         timeS = globalTimerSeconds(d_timingResult);

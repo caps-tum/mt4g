@@ -9,21 +9,18 @@
 #include <cstddef>
 
 // Read bandwidth kernels issue a batch of N loads per thread and only then wait for them, so N loads are in flight.
-// N is a template parameter of the kernels. The sweeps try N = 1, 2, 4, ... up to these limits, more than today's GPUs
-// keep in flight, so the results show the plateau and leave headroom for future GPUs.
+// N is a template parameter of the kernels. The sweeps try N = 1, 2, 4, ... up to these limits, more than today's GPUs keep in flight, so the results show the plateau and leave headroom for future GPUs.
 static constexpr uint32_t MAX_LOADS_PER_BATCH_SINGLE_BLOCK = 128;   // L1, shared memory, scalar L1, read-only, texture
 static constexpr uint32_t MAX_LOADS_PER_BATCH_MULTIPLE_BLOCKS = 16; // L2, L3, main memory
 
 #define CHECK_LOADS_PER_BATCH(N, MAX) \
     static_assert((N) <= (MAX) && ((N) & ((N) - 1)) == 0, "loads per batch must be a power of two up to " #MAX)
 
-// Single block: load k of a batch reads k * 128 bytes after the first one, so the loads hit different cache lines
-// (on AMD this repeats after 32 loads, as the offset field of the load instruction has 12 bits). Arrays get this padding.
+// Single block: load k of a batch reads k * 128 bytes after the first one, so the loads hit different cache lines (on AMD this repeats after 32 loads, as the offset field of the load instruction has 12 bits). Arrays get this padding.
 static constexpr size_t BATCH_STRIDE_BYTES = 128;
 static constexpr size_t BATCH_PADDING_BYTES = MAX_LOADS_PER_BATCH_SINGLE_BLOCK * BATCH_STRIDE_BYTES;
 
-// Shared memory: load k reads k * 128 bytes further on AMD (also repeating after 32 loads) and k * 16 bytes on NVIDIA,
-// without bank conflicts on either
+// Shared memory: load k reads k * 128 bytes further on AMD (also repeating after 32 loads) and k * 16 bytes on NVIDIA, without bank conflicts on either
 static constexpr uint32_t SHARED_BATCH_PADDING_BYTES = 4096;
 
 
@@ -38,12 +35,8 @@ static constexpr uint32_t SHARED_BATCH_PADDING_BYTES = 4096;
 #define AMD_OFFSETS_2(LOAD)   AMD_OFFSETS_1(LOAD) LOAD(128)
 #define AMD_OFFSETS_4(LOAD)   AMD_OFFSETS_2(LOAD) LOAD(256) LOAD(384)
 #define AMD_OFFSETS_8(LOAD)   AMD_OFFSETS_4(LOAD) LOAD(512) LOAD(640) LOAD(768) LOAD(896)
-#define AMD_OFFSETS_16(LOAD)  AMD_OFFSETS_8(LOAD) LOAD(1024) LOAD(1152) LOAD(1280) LOAD(1408) \
-                              LOAD(1536) LOAD(1664) LOAD(1792) LOAD(1920)
-#define AMD_OFFSETS_32(LOAD)  AMD_OFFSETS_16(LOAD) LOAD(2048) LOAD(2176) LOAD(2304) LOAD(2432) \
-                              LOAD(2560) LOAD(2688) LOAD(2816) LOAD(2944) \
-                              LOAD(3072) LOAD(3200) LOAD(3328) LOAD(3456) \
-                              LOAD(3584) LOAD(3712) LOAD(3840) LOAD(3968)
+#define AMD_OFFSETS_16(LOAD)  AMD_OFFSETS_8(LOAD) LOAD(1024) LOAD(1152) LOAD(1280) LOAD(1408) LOAD(1536) LOAD(1664) LOAD(1792) LOAD(1920)
+#define AMD_OFFSETS_32(LOAD)  AMD_OFFSETS_16(LOAD) LOAD(2048) LOAD(2176) LOAD(2304) LOAD(2432) LOAD(2560) LOAD(2688) LOAD(2816) LOAD(2944) LOAD(3072) LOAD(3200) LOAD(3328) LOAD(3456) LOAD(3584) LOAD(3712) LOAD(3840) LOAD(3968)
 #define AMD_OFFSETS_64(LOAD)  AMD_OFFSETS_32(LOAD) AMD_OFFSETS_32(LOAD)
 #define AMD_OFFSETS_128(LOAD) AMD_OFFSETS_64(LOAD) AMD_OFFSETS_64(LOAD)
 
@@ -83,8 +76,7 @@ static constexpr uint32_t SHARED_BATCH_PADDING_BYTES = 4096;
 #endif
 
 
-// Shared memory batch. AMD: address is the byte address in the LDS. NVIDIA: address is in the shared state space
-// (cvta.to.shared); all four words are used and all addresses differ, otherwise the compiler narrows or merges the loads.
+// Shared memory batch. AMD: address is the byte address in the LDS. NVIDIA: address is in the shared state space (cvta.to.shared); all four words are used and all addresses differ, otherwise the compiler narrows or merges the loads.
 #ifdef __HIP_PLATFORM_AMD__
 #define AMD_SHARED_LOAD(offset) "ds_read_b128 v[20:23], %0 offset:" #offset "\n\t"
 
@@ -101,6 +93,7 @@ __device__ __forceinline__ uint32_t nvidiaSharedLoadBatch(uint64_t address)
 {
     uint32_t dummy = 0;
 
+    // Writes out the N loads one after another, with no loop counter or branch between them (without it, the compiler keeps a loop of 16 loads per iteration for N = 128)
     #pragma unroll
     for (uint32_t k = 0; k < LoadsPerBatch; ++k)
     {
@@ -123,6 +116,7 @@ __device__ __forceinline__ void amdGridLoadBatch(const uint32v4 *src, size_t gri
 {
     const uint32v4 *p[LoadsPerBatch];
 
+    // Fills p[] at compile time, so the addresses stay in registers for the asm operands (in a loop, p[] would be indexed at runtime and could end up in scratch memory)
     #pragma unroll
     for (uint32_t k = 0; k < LoadsPerBatch; ++k) { p[k] = src + k * gridStride; }
 
@@ -138,6 +132,7 @@ __device__ __forceinline__ uint32_t nvidiaGridLoadBatch(const uint32v4 *src, siz
 {
     uint32_t dummy = 0;
 
+    // Writes out the N loads one after another, with no loop counter or branch between them (the compiler does this alone up to N = 64, the pragma makes it certain)
     #pragma unroll
     for (uint32_t k = 0; k < LoadsPerBatch; ++k)
     {
@@ -157,8 +152,7 @@ __device__ __forceinline__ uint32_t nvidiaGridLoadBatch(const uint32v4 *src, siz
 }
 #endif
 
-// Reads every element of src[0..n) once with this thread's share of the grid-stride loop: batches of N loads,
-// then single loads for the rest
+// Reads every element of src[0..n) once with this thread's share of the grid-stride loop: batches of N loads, then single loads for the rest
 template <uint32_t LoadsPerBatch, bool BypassL1>
 __device__ __forceinline__ uint32_t gridReadPass(const uint32v4 *src, size_t first, size_t n, size_t gridStride)
 {

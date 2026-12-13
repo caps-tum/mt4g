@@ -1,6 +1,6 @@
 #include "benchmarks/benchmark.hpp"
-#include "benchmarks/bandwidth/loadBatch.hpp"
-#include "benchmarks/bandwidth/bandwidthSweep.hpp"
+#include "benchmarks/bandwidth/common/loadBatch.hpp"
+#include "benchmarks/bandwidth/common/bandwidthSweep.hpp"
 #include "utils/util.hpp"
 
 #include <vector>
@@ -21,6 +21,7 @@ __device__ __forceinline__ uint32_t nvidiaTextureLoadBatch(hipTextureObject_t te
 {
     uint32_t dummy = 0;
 
+    // Writes out the N loads one after another, with no loop counter or branch between them (the compiler does this alone today, the pragma makes it certain)
     #pragma unroll
     for (uint32_t k = 0; k < LoadsPerBatch; ++k)
     {
@@ -86,7 +87,6 @@ static std::tuple<double, double> textureReadBandwidthLauncher(size_t arraySizeB
 {
     const size_t numElements = arraySizeBytes / sizeof(int4);
     const size_t numElementsPadded = (arraySizeBytes + BATCH_PADDING_BYTES) / sizeof(int4);
-    const auto kernel = textureReadBandwidthKernelFor(loadsPerBatch);
 
     int4 *d_srcArr = util::allocateGPUMemory<int4>(numElementsPadded);
     uint32_t *d_dstArr = util::allocateGPUMemory<uint32_t>(numThreads);
@@ -97,14 +97,14 @@ static std::tuple<double, double> textureReadBandwidthLauncher(size_t arraySizeB
     double timeS = 0.0;
 
     // warm up; a block size that needs more registers than available does not launch
-    kernel<<<1, numThreads>>>(tex, d_dstArr, d_timingResult, numElements, WARMUP_REPS);
+    textureReadBandwidthKernelFor(loadsPerBatch)<<<1, numThreads>>>(tex, d_dstArr, d_timingResult, numElements, WARMUP_REPS);
     const hipError_t launchError = hipGetLastError();
 
     if (launchError != hipErrorLaunchOutOfResources)
     {
         util::hipCheck(launchError);
 
-        kernel<<<1, numThreads>>>(tex, d_dstArr, d_timingResult, numElements, reps);
+        textureReadBandwidthKernelFor(loadsPerBatch)<<<1, numThreads>>>(tex, d_dstArr, d_timingResult, numElements, reps);
         util::hipCheck(hipGetLastError());
         util::hipCheck(hipStreamSynchronize(0));
         timeS = globalTimerSeconds(d_timingResult);
