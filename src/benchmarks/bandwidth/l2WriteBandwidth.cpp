@@ -24,12 +24,14 @@ __global__ void l2WriteBandwidthKernel(uint32v4* __restrict__ dst, size_t n, siz
 
 static std::tuple<double, double> l2WriteBandwidthLauncher(size_t arraySizeBytes, uint32_t numBlocks, uint32_t numThreads, size_t reps) 
 { 
-    const size_t accesses = accessesPerThread(arraySizeBytes / sizeof(uint32v4), reps, numBlocks, numThreads, 1);
+    const size_t numElements = arraySizeBytes / sizeof(uint32v4);
+    const size_t warmupAccesses = accessesPerThread(numElements, WARMUP_REPS, numBlocks, numThreads, 1);
+    const size_t accesses = accessesPerThread(numElements, reps, numBlocks, numThreads, 1);
 
-    uint32v4 *d_dstArr = util::allocateGPUMemory<uint32v4>(arraySizeBytes / sizeof(uint32v4));
+    uint32v4 *d_dstArr = util::allocateGPUMemory<uint32v4>(numElements);
 
     // warm up L2
-    l2WriteBandwidthKernel<<<numBlocks, numThreads>>>(d_dstArr, arraySizeBytes / sizeof(uint32v4), accessesPerThread(arraySizeBytes / sizeof(uint32v4), WARMUP_REPS, numBlocks, numThreads, 1));
+    l2WriteBandwidthKernel<<<numBlocks, numThreads>>>(d_dstArr, numElements, warmupAccesses);
     util::hipCheck(hipGetLastError());
     
     // Use events to measure timings
@@ -38,7 +40,7 @@ static std::tuple<double, double> l2WriteBandwidthLauncher(size_t arraySizeBytes
 
     util::hipCheck(hipDeviceSynchronize());
     util::hipCheck(hipEventRecord(start));
-    l2WriteBandwidthKernel<<<numBlocks, numThreads>>>(d_dstArr, arraySizeBytes / sizeof(uint32v4), accesses);
+    l2WriteBandwidthKernel<<<numBlocks, numThreads>>>(d_dstArr, numElements, accesses);
     util::hipCheck(hipGetLastError());
     util::hipCheck(hipEventRecord(end));
     util::hipCheck(hipDeviceSynchronize());

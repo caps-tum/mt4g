@@ -25,11 +25,13 @@ __global__ void mainMemoryWriteBandwidthSweepKernel(uint32v4* __restrict__ dst, 
 }
 
 static std::tuple<double, double> mainMemoryWriteBandwidthSweepLauncher(size_t arraySizeBytes, uint32_t numBlocks, uint32_t numThreads, size_t reps, util::AllocatorType allocType) {
-    const size_t accesses = accessesPerThread(arraySizeBytes / sizeof(uint32v4), reps, numBlocks, numThreads, 1);
+    const size_t numElements = arraySizeBytes / sizeof(uint32v4);
+    const size_t warmupAccesses = accessesPerThread(numElements, WARMUP_REPS, numBlocks, numThreads, 1);
+    const size_t accesses = accessesPerThread(numElements, reps, numBlocks, numThreads, 1);
 
-    uint32v4* d_dstArr = util::allocateMemory<uint32v4>(arraySizeBytes / sizeof(uint32v4), allocType);
+    uint32v4* d_dstArr = util::allocateMemory<uint32v4>(numElements, allocType);
 
-    mainMemoryWriteBandwidthSweepKernel<<<numBlocks, numThreads>>>(d_dstArr, arraySizeBytes / sizeof(uint32v4), accessesPerThread(arraySizeBytes / sizeof(uint32v4), WARMUP_REPS, numBlocks, numThreads, 1));
+    mainMemoryWriteBandwidthSweepKernel<<<numBlocks, numThreads>>>(d_dstArr, numElements, warmupAccesses);
     util::hipCheck(hipGetLastError());
 
     auto start = util::createHipEvent();
@@ -37,7 +39,7 @@ static std::tuple<double, double> mainMemoryWriteBandwidthSweepLauncher(size_t a
 
     util::hipCheck(hipDeviceSynchronize());
     util::hipCheck(hipEventRecord(start));
-    mainMemoryWriteBandwidthSweepKernel<<<numBlocks, numThreads>>>(d_dstArr, arraySizeBytes / sizeof(uint32v4), accesses);
+    mainMemoryWriteBandwidthSweepKernel<<<numBlocks, numThreads>>>(d_dstArr, numElements, accesses);
     util::hipCheck(hipGetLastError());
     util::hipCheck(hipEventRecord(end));
     util::hipCheck(hipDeviceSynchronize());

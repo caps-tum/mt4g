@@ -23,12 +23,14 @@ __global__ void l3WriteBandwidthKernel(uint32v4* __restrict__ dst, size_t n, siz
 
 static std::tuple<double, double> l3WriteBandwidthLauncher(size_t arraySizeBytes, uint32_t numBlocks, uint32_t numThreads, size_t reps, util::AllocatorType allocType = util::AllocatorType::HipMalloc)
 {
-    const size_t accesses = accessesPerThread(arraySizeBytes / sizeof(uint32v4), reps, numBlocks, numThreads, 1);
+    const size_t numElements = arraySizeBytes / sizeof(uint32v4);
+    const size_t warmupAccesses = accessesPerThread(numElements, WARMUP_REPS, numBlocks, numThreads, 1);
+    const size_t accesses = accessesPerThread(numElements, reps, numBlocks, numThreads, 1);
 
-    uint32v4* d_dstArr = util::allocateMemory<uint32v4>(arraySizeBytes / sizeof(uint32v4), allocType);
+    uint32v4* d_dstArr = util::allocateMemory<uint32v4>(numElements, allocType);
 
     // warm up
-    l3WriteBandwidthKernel<<<numBlocks, numThreads>>>(d_dstArr, arraySizeBytes / sizeof(uint32v4), accessesPerThread(arraySizeBytes / sizeof(uint32v4), WARMUP_REPS, numBlocks, numThreads, 1));
+    l3WriteBandwidthKernel<<<numBlocks, numThreads>>>(d_dstArr, numElements, warmupAccesses);
     util::hipCheck(hipGetLastError());
 
     auto start = util::createHipEvent();
@@ -36,7 +38,7 @@ static std::tuple<double, double> l3WriteBandwidthLauncher(size_t arraySizeBytes
 
     util::hipCheck(hipDeviceSynchronize());
     util::hipCheck(hipEventRecord(start));
-    l3WriteBandwidthKernel<<<numBlocks, numThreads>>>(d_dstArr, arraySizeBytes / sizeof(uint32v4), accesses);
+    l3WriteBandwidthKernel<<<numBlocks, numThreads>>>(d_dstArr, numElements, accesses);
     util::hipCheck(hipGetLastError());
     util::hipCheck(hipEventRecord(end));
     util::hipCheck(hipDeviceSynchronize());

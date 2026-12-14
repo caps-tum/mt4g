@@ -43,13 +43,15 @@ static auto l3ReadBandwidthKernelFor(uint32_t loadsPerBatch)
 
 static std::tuple<double, double> l3ReadBandwidthLauncher(size_t arraySizeBytes, uint32_t numBlocks, uint32_t numThreads, uint32_t loadsPerBatch, size_t reps, util::AllocatorType allocType = util::AllocatorType::HipMalloc)
 {
-    const size_t accesses = accessesPerThread(arraySizeBytes / sizeof(uint32v4), reps, numBlocks, numThreads, loadsPerBatch);
+    const size_t numElements = arraySizeBytes / sizeof(uint32v4);
+    const size_t warmupAccesses = accessesPerThread(numElements, WARMUP_REPS, numBlocks, numThreads, loadsPerBatch);
+    const size_t accesses = accessesPerThread(numElements, reps, numBlocks, numThreads, loadsPerBatch);
 
-    uint32v4* d_srcArr = util::allocateMemory<uint32v4>(arraySizeBytes / sizeof(uint32v4), allocType);
+    uint32v4* d_srcArr = util::allocateMemory<uint32v4>(numElements, allocType);
     uint32_t* d_dstArr = util::allocateGPUMemory<uint32_t>(numThreads);
 
     // warm up
-    l3ReadBandwidthKernelFor(loadsPerBatch)<<<numBlocks, numThreads>>>(d_dstArr, d_srcArr, arraySizeBytes / sizeof(uint32v4), accessesPerThread(arraySizeBytes / sizeof(uint32v4), WARMUP_REPS, numBlocks, numThreads, loadsPerBatch));
+    l3ReadBandwidthKernelFor(loadsPerBatch)<<<numBlocks, numThreads>>>(d_dstArr, d_srcArr, numElements, warmupAccesses);
     util::hipCheck(hipGetLastError());
 
     auto start = util::createHipEvent();
@@ -57,7 +59,7 @@ static std::tuple<double, double> l3ReadBandwidthLauncher(size_t arraySizeBytes,
 
     util::hipCheck(hipDeviceSynchronize());
     util::hipCheck(hipEventRecord(start));
-    l3ReadBandwidthKernelFor(loadsPerBatch)<<<numBlocks, numThreads>>>(d_dstArr, d_srcArr, arraySizeBytes / sizeof(uint32v4), accesses);
+    l3ReadBandwidthKernelFor(loadsPerBatch)<<<numBlocks, numThreads>>>(d_dstArr, d_srcArr, numElements, accesses);
     util::hipCheck(hipGetLastError());
     util::hipCheck(hipEventRecord(end));
     util::hipCheck(hipDeviceSynchronize());
