@@ -14,25 +14,16 @@
 static constexpr auto WARMUP_REPS = 512;
 
 
-// Reads the array with all blocks; every rep starts at the data of the next block
+// Reads the array with all blocks
 template <uint32_t LoadsPerBatch>
-__global__ void l3ReadBandwidthKernel(uint32_t* __restrict__ dst, const uint32v4* __restrict__ src, size_t n, size_t reps)
+__global__ void l3ReadBandwidthKernel(uint32_t* __restrict__ dst, const uint32v4* __restrict__ src, size_t n, size_t accesses)
 {
     CHECK_LOADS_PER_BATCH(LoadsPerBatch, MAX_LOADS_PER_BATCH_MULTIPLE_BLOCKS);
 
-    // read once, the "memory" clobber of the asm would reload them in every iteration
-    const size_t blockStride = blockDim.x;
-    const size_t gridStride = static_cast<size_t>(gridDim.x) * blockStride;
+    const uint32_t thread = blockIdx.x * blockDim.x + threadIdx.x;
+    const GridPosition position(thread, gridDim.x * blockDim.x, n);
 
-    uint32_t dummy = 0;
-
-    for (size_t j = 0; j < reps; ++j)
-    {
-        const size_t first = ((blockIdx.x + j) * blockStride + threadIdx.x) % gridStride;
-        dummy ^= gridReadPass<LoadsPerBatch, false>(src, first, n, gridStride);
-    }
-
-    dst[threadIdx.x] = dummy; // prevent dead code elimination
+    dst[threadIdx.x] = gridRead<LoadsPerBatch, false>(src, position, accesses); // prevent dead code elimination
 }
 
 // The kernel instance for a number of loads per batch
@@ -52,11 +43,13 @@ static auto l3ReadBandwidthKernelFor(uint32_t loadsPerBatch)
 
 static std::tuple<double, double> l3ReadBandwidthLauncher(size_t arraySizeBytes, uint32_t numBlocks, uint32_t numThreads, uint32_t loadsPerBatch, size_t reps, util::AllocatorType allocType = util::AllocatorType::HipMalloc)
 {
+    const size_t accesses = accessesPerThread(arraySizeBytes / sizeof(uint32v4), reps, numBlocks, numThreads, loadsPerBatch);
+
     uint32v4* d_srcArr = util::allocateMemory<uint32v4>(arraySizeBytes / sizeof(uint32v4), allocType);
     uint32_t* d_dstArr = util::allocateGPUMemory<uint32_t>(numThreads);
 
     // warm up
-    l3ReadBandwidthKernelFor(loadsPerBatch)<<<numBlocks, numThreads>>>(d_dstArr, d_srcArr, arraySizeBytes / sizeof(uint32v4), WARMUP_REPS);
+    l3ReadBandwidthKernelFor(loadsPerBatch)<<<numBlocks, numThreads>>>(d_dstArr, d_srcArr, arraySizeBytes / sizeof(uint32v4), accessesPerThread(arraySizeBytes / sizeof(uint32v4), WARMUP_REPS, numBlocks, numThreads, loadsPerBatch));
     util::hipCheck(hipGetLastError());
 
     auto start = util::createHipEvent();
@@ -64,7 +57,7 @@ static std::tuple<double, double> l3ReadBandwidthLauncher(size_t arraySizeBytes,
 
     util::hipCheck(hipDeviceSynchronize());
     util::hipCheck(hipEventRecord(start));
-    l3ReadBandwidthKernelFor(loadsPerBatch)<<<numBlocks, numThreads>>>(d_dstArr, d_srcArr, arraySizeBytes / sizeof(uint32v4), reps);
+    l3ReadBandwidthKernelFor(loadsPerBatch)<<<numBlocks, numThreads>>>(d_dstArr, d_srcArr, arraySizeBytes / sizeof(uint32v4), accesses);
     util::hipCheck(hipGetLastError());
     util::hipCheck(hipEventRecord(end));
     util::hipCheck(hipDeviceSynchronize());
@@ -77,7 +70,7 @@ static std::tuple<double, double> l3ReadBandwidthLauncher(size_t arraySizeBytes,
     util::freeMemory(d_srcArr, allocType);
     util::hipCheck(hipFree(d_dstArr));
 
-    double dataGiB = (double) arraySizeBytes * reps / (1 * GiB); // Convert to GiB
+    const double dataGiB = gridDataGiB(numBlocks, numThreads, accesses);
     double timeS = elapsedMs / MS_PER_SECOND;
     
     return {timeS, dataGiB / timeS};
@@ -89,7 +82,7 @@ namespace benchmark {
         {
             util::hipDeviceReset();
 
-            size_t arraySizeBytes = util::max(l2SizeBytes * (util::getNumComputeDies() + 2), l3SizeBytes / 4);
+            const size_t arraySizeBytes = alignedArraySize(util::max(l2SizeBytes * (util::getNumComputeDies() + 2), l3SizeBytes / 4));
 
             CacheBandwidthResult result(arraySizeBytes, 0);
             initMultiBlockGrid(result, MIN_REPS, MAX_REPS);
@@ -111,6 +104,7 @@ namespace benchmark {
                 for (size_t ti = numThreadSteps; ti-- > lowestThreadIndex; )
                 {
                     const uint32_t numThreads = result.threadsTested[ti];
+
                     double bestThisThread = 0.0;
 
                     for (size_t ri = 0; ri < numRepSteps; ++ri)
@@ -121,6 +115,8 @@ namespace benchmark {
 
                         for (uint32_t loadsPerBatch = 1; loadsPerBatch <= MAX_LOADS_PER_BATCH_MULTIPLE_BLOCKS; loadsPerBatch *= 2)
                         {
+                            if (!batchFits(arraySizeBytes / sizeof(uint32v4), reps, numBlocks, numThreads, loadsPerBatch)) { break; }
+
                             auto [timeS, bandwidth] = l3ReadBandwidthLauncher(arraySizeBytes, numBlocks, numThreads, loadsPerBatch, reps, allocType);
 
                             if (bandwidth > bestThisCell)

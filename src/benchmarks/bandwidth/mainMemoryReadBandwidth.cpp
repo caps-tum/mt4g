@@ -20,23 +20,13 @@ static constexpr auto WARMUP_REPS = 4;// warmup passes for the sweep (large work
 // than the last level cache `reps` times so the traffic is served from main
 // memory, while varying the block and thread count.
 template <uint32_t LoadsPerBatch>
-__global__ void mainMemoryReadBandwidthSweepKernel(uint32_t* __restrict__ dst, const uint32v4* __restrict__ src, size_t n, size_t reps)
+__global__ void mainMemoryReadBandwidthSweepKernel(uint32_t* __restrict__ dst, const uint32v4* __restrict__ src, size_t n, size_t accesses)
 {
     CHECK_LOADS_PER_BATCH(LoadsPerBatch, MAX_LOADS_PER_BATCH_MULTIPLE_BLOCKS);
 
-    // read once, on AMD the "memory" clobber of the asm would reload them in every iteration
-    const size_t blockStride = blockDim.x;
-    const size_t gridStride = static_cast<size_t>(gridDim.x) * blockStride;
-    const size_t first = blockIdx.x * blockStride + threadIdx.x;
+    const GridPosition position(blockIdx.x * blockDim.x + threadIdx.x, gridDim.x * blockDim.x, n);
 
-    uint32_t dummy = 0;
-
-    for (size_t j = 0; j < reps; ++j)
-    {
-        dummy ^= gridReadPass<LoadsPerBatch, false>(src, first, n, gridStride);
-    }
-
-    dst[threadIdx.x] = dummy; // prevent dead code elimination
+    dst[threadIdx.x] = gridRead<LoadsPerBatch, false>(src, position, accesses); // prevent dead code elimination
 }
 
 // The kernel instance for a number of loads per batch
@@ -55,10 +45,12 @@ static auto mainMemoryReadBandwidthSweepKernelFor(uint32_t loadsPerBatch)
 
 
 static std::tuple<double, double> mainMemoryReadBandwidthSweepLauncher(size_t arraySizeBytes, uint32_t numBlocks, uint32_t numThreads, uint32_t loadsPerBatch, size_t reps, util::AllocatorType allocType) {
+    const size_t accesses = accessesPerThread(arraySizeBytes / sizeof(uint32v4), reps, numBlocks, numThreads, loadsPerBatch);
+
     uint32v4* d_srcArr = util::allocateMemory<uint32v4>(arraySizeBytes / sizeof(uint32v4), allocType);
     uint32_t* d_dstArr = util::allocateGPUMemory<uint32_t>(numThreads);
 
-    mainMemoryReadBandwidthSweepKernelFor(loadsPerBatch)<<<numBlocks, numThreads>>>(d_dstArr, d_srcArr, arraySizeBytes / sizeof(uint32v4), WARMUP_REPS);
+    mainMemoryReadBandwidthSweepKernelFor(loadsPerBatch)<<<numBlocks, numThreads>>>(d_dstArr, d_srcArr, arraySizeBytes / sizeof(uint32v4), accessesPerThread(arraySizeBytes / sizeof(uint32v4), WARMUP_REPS, numBlocks, numThreads, loadsPerBatch));
     util::hipCheck(hipGetLastError());
 
     auto start = util::createHipEvent();
@@ -66,7 +58,7 @@ static std::tuple<double, double> mainMemoryReadBandwidthSweepLauncher(size_t ar
 
     util::hipCheck(hipDeviceSynchronize());
     util::hipCheck(hipEventRecord(start));
-    mainMemoryReadBandwidthSweepKernelFor(loadsPerBatch)<<<numBlocks, numThreads>>>(d_dstArr, d_srcArr, arraySizeBytes / sizeof(uint32v4), reps);
+    mainMemoryReadBandwidthSweepKernelFor(loadsPerBatch)<<<numBlocks, numThreads>>>(d_dstArr, d_srcArr, arraySizeBytes / sizeof(uint32v4), accesses);
     util::hipCheck(hipGetLastError());
     util::hipCheck(hipEventRecord(end));
     util::hipCheck(hipDeviceSynchronize());
@@ -78,7 +70,7 @@ static std::tuple<double, double> mainMemoryReadBandwidthSweepLauncher(size_t ar
     util::freeMemory(d_srcArr, allocType);
     util::hipCheck(hipFree(d_dstArr));
 
-    const double dataGiB = (double) arraySizeBytes * reps / (1 * GiB);
+    const double dataGiB = gridDataGiB(numBlocks, numThreads, accesses);
     const double timeS = elapsedMs / MS_PER_SECOND;
 
     return {timeS, dataGiB / timeS};
@@ -118,6 +110,8 @@ namespace benchmark {
 
                 for (uint32_t loadsPerBatch = 1; loadsPerBatch <= MAX_LOADS_PER_BATCH_MULTIPLE_BLOCKS; loadsPerBatch *= 2)
                 {
+                    if (!batchFits(arraySizeBytes / sizeof(uint32v4), 1, numBlocks, numThreads, loadsPerBatch)) { break; }
+
                     auto [timeS, bandwidth] = mainMemoryReadBandwidthSweepLauncher(arraySizeBytes, numBlocks, numThreads, loadsPerBatch, 1, allocType);
 
                     bestThisThread = std::max(bestThisThread, bandwidth);

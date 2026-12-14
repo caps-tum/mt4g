@@ -52,7 +52,7 @@ static constexpr uint32_t SHARED_BATCH_PADDING_BYTES = 4096;
     if constexpr ((N) == 64)  { asm volatile (AMD_OFFSETS_64(INSTR) WAIT : : address : "memory", __VA_ARGS__); } \
     if constexpr ((N) == 128) { asm volatile (AMD_OFFSETS_128(INSTR) WAIT : : address : "memory", __VA_ARGS__); }
 
-// Multiple blocks: load k reads from its own address src + k * stride (operand %k)
+// Multiple blocks: load k reads from its own address a[k] (operand %k)
 #define AMD_GRID_LOAD(k, CACHE) "flat_load_dwordx4 v[20:23], %" #k " " CACHE "\n\t"
 
 #define AMD_GRID_LOADS_1(CACHE)  AMD_GRID_LOAD(0, CACHE)
@@ -61,19 +61,19 @@ static constexpr uint32_t SHARED_BATCH_PADDING_BYTES = 4096;
 #define AMD_GRID_LOADS_8(CACHE)  AMD_GRID_LOADS_4(CACHE) AMD_GRID_LOAD(4, CACHE) AMD_GRID_LOAD(5, CACHE) AMD_GRID_LOAD(6, CACHE) AMD_GRID_LOAD(7, CACHE)
 #define AMD_GRID_LOADS_16(CACHE) AMD_GRID_LOADS_8(CACHE) AMD_GRID_LOAD(8, CACHE) AMD_GRID_LOAD(9, CACHE) AMD_GRID_LOAD(10, CACHE) AMD_GRID_LOAD(11, CACHE) AMD_GRID_LOAD(12, CACHE) AMD_GRID_LOAD(13, CACHE) AMD_GRID_LOAD(14, CACHE) AMD_GRID_LOAD(15, CACHE)
 
-#define AMD_GRID_ADDRESSES_1(src, stride)  "v"(src + 0 * stride)
-#define AMD_GRID_ADDRESSES_2(src, stride)  AMD_GRID_ADDRESSES_1(src, stride), "v"(src + 1 * stride)
-#define AMD_GRID_ADDRESSES_4(src, stride)  AMD_GRID_ADDRESSES_2(src, stride), "v"(src + 2 * stride), "v"(src + 3 * stride)
-#define AMD_GRID_ADDRESSES_8(src, stride)  AMD_GRID_ADDRESSES_4(src, stride), "v"(src + 4 * stride), "v"(src + 5 * stride), "v"(src + 6 * stride), "v"(src + 7 * stride)
-#define AMD_GRID_ADDRESSES_16(src, stride) AMD_GRID_ADDRESSES_8(src, stride), "v"(src + 8 * stride), "v"(src + 9 * stride), "v"(src + 10 * stride), "v"(src + 11 * stride), "v"(src + 12 * stride), "v"(src + 13 * stride), "v"(src + 14 * stride), "v"(src + 15 * stride)
+#define AMD_GRID_ADDRESSES_1(a)  "v"(a[0])
+#define AMD_GRID_ADDRESSES_2(a)  AMD_GRID_ADDRESSES_1(a), "v"(a[1])
+#define AMD_GRID_ADDRESSES_4(a)  AMD_GRID_ADDRESSES_2(a), "v"(a[2]), "v"(a[3])
+#define AMD_GRID_ADDRESSES_8(a)  AMD_GRID_ADDRESSES_4(a), "v"(a[4]), "v"(a[5]), "v"(a[6]), "v"(a[7])
+#define AMD_GRID_ADDRESSES_16(a)  AMD_GRID_ADDRESSES_8(a), "v"(a[8]), "v"(a[9]), "v"(a[10]), "v"(a[11]), "v"(a[12]), "v"(a[13]), "v"(a[14]), "v"(a[15])
 
-// asm with N loads from the addresses src, src + stride, ..., then the wait; CACHE is the cache policy of the loads
-#define AMD_GRID_BATCH(N, CACHE, src, stride) \
-    if constexpr ((N) == 1)  { asm volatile (AMD_GRID_LOADS_1(CACHE) "s_waitcnt vmcnt(0)\n\t" : : AMD_GRID_ADDRESSES_1(src, stride) : "memory", "v20", "v21", "v22", "v23"); } \
-    if constexpr ((N) == 2)  { asm volatile (AMD_GRID_LOADS_2(CACHE) "s_waitcnt vmcnt(0)\n\t" : : AMD_GRID_ADDRESSES_2(src, stride) : "memory", "v20", "v21", "v22", "v23"); } \
-    if constexpr ((N) == 4)  { asm volatile (AMD_GRID_LOADS_4(CACHE) "s_waitcnt vmcnt(0)\n\t" : : AMD_GRID_ADDRESSES_4(src, stride) : "memory", "v20", "v21", "v22", "v23"); } \
-    if constexpr ((N) == 8)  { asm volatile (AMD_GRID_LOADS_8(CACHE) "s_waitcnt vmcnt(0)\n\t" : : AMD_GRID_ADDRESSES_8(src, stride) : "memory", "v20", "v21", "v22", "v23"); } \
-    if constexpr ((N) == 16) { asm volatile (AMD_GRID_LOADS_16(CACHE) "s_waitcnt vmcnt(0)\n\t" : : AMD_GRID_ADDRESSES_16(src, stride) : "memory", "v20", "v21", "v22", "v23"); }
+// asm with N loads from the addresses a[0], a[1], ..., then the wait; CACHE is the cache policy of the loads
+#define AMD_GRID_BATCH(N, CACHE, a) \
+    if constexpr ((N) == 1)  { asm volatile (AMD_GRID_LOADS_1(CACHE) "s_waitcnt vmcnt(0)\n\t" : : AMD_GRID_ADDRESSES_1(a) : "memory", "v20", "v21", "v22", "v23"); } \
+    if constexpr ((N) == 2)  { asm volatile (AMD_GRID_LOADS_2(CACHE) "s_waitcnt vmcnt(0)\n\t" : : AMD_GRID_ADDRESSES_2(a) : "memory", "v20", "v21", "v22", "v23"); } \
+    if constexpr ((N) == 4)  { asm volatile (AMD_GRID_LOADS_4(CACHE) "s_waitcnt vmcnt(0)\n\t" : : AMD_GRID_ADDRESSES_4(a) : "memory", "v20", "v21", "v22", "v23"); } \
+    if constexpr ((N) == 8)  { asm volatile (AMD_GRID_LOADS_8(CACHE) "s_waitcnt vmcnt(0)\n\t" : : AMD_GRID_ADDRESSES_8(a) : "memory", "v20", "v21", "v22", "v23"); } \
+    if constexpr ((N) == 16) { asm volatile (AMD_GRID_LOADS_16(CACHE) "s_waitcnt vmcnt(0)\n\t" : : AMD_GRID_ADDRESSES_16(a) : "memory", "v20", "v21", "v22", "v23"); }
 #endif
 
 
@@ -106,37 +106,38 @@ __device__ __forceinline__ uint32_t nvidiaSharedLoadBatch(uint64_t address)
 #endif
 
 
-// Multiple blocks: load k of a batch reads element i + k * gridStride, so every element is still read once per rep.
-// (With the single-block layout, neighbouring threads would load the same lines within a batch, from a closer cache.)
+// Multiple blocks: the whole grid moves through the array side by side. Each thread starts at its own element and then always moves on by the
+// same step, wrapping around at the end of the array. All accesses are one endless sequence, not separate passes, so a batch can continue
+// across the end of the array, and the next address costs one addition and one comparison. (A new start address per pass needs a modulo, and
+// batches end with the pass. With many CUs and a small L2, a thread has only about one load per pass, so batches would never fill.)
 // BypassL1 reads past L1 for the L2 benchmark: GLC bit on AMD, ld.global.cg on NVIDIA.
 #ifdef __HIP_PLATFORM_AMD__
 template <uint32_t LoadsPerBatch, bool BypassL1>
-__device__ __forceinline__ void amdGridLoadBatch(const uint32v4 *src, size_t gridStride)
+__device__ __forceinline__ void amdGridLoadBatch(const uint32v4 *const (&a)[LoadsPerBatch])
 {
-    if constexpr (BypassL1) { AMD_GRID_BATCH(LoadsPerBatch, GLC, src, gridStride) }
-    else                    { AMD_GRID_BATCH(LoadsPerBatch, "", src, gridStride) }
+    if constexpr (BypassL1) { AMD_GRID_BATCH(LoadsPerBatch, GLC, a) }
+    else                    { AMD_GRID_BATCH(LoadsPerBatch, "", a) }
 }
 #endif
 
 #ifdef __HIP_PLATFORM_NVIDIA__
 // All four words are used, otherwise the compiler narrows the loads
 template <uint32_t LoadsPerBatch, bool BypassL1>
-__device__ __forceinline__ uint32_t nvidiaGridLoadBatch(const uint32v4 *src, size_t gridStride)
+__device__ __forceinline__ uint32_t nvidiaGridLoadBatch(const uint32v4 *const (&a)[LoadsPerBatch])
 {
     uint32_t dummy = 0;
 
-    // Writes out the N loads one after another, with no loop counter or branch between them (the compiler does this alone up to N = 64, the pragma makes it certain)
     #pragma unroll
     for (uint32_t k = 0; k < LoadsPerBatch; ++k)
     {
         uint32_t x, y, z, w;
         if constexpr (BypassL1)
         {
-            asm volatile ("ld.global.cg.v4.u32 {%0,%1,%2,%3}, [%4];" : "=r"(x), "=r"(y), "=r"(z), "=r"(w) : "l"(src + k * gridStride) : "memory");
+            asm volatile ("ld.global.cg.v4.u32 {%0,%1,%2,%3}, [%4];" : "=r"(x), "=r"(y), "=r"(z), "=r"(w) : "l"(a[k]) : "memory");
         }
         else
         {
-            asm volatile ("ld.global.v4.u32 {%0,%1,%2,%3}, [%4];" : "=r"(x), "=r"(y), "=r"(z), "=r"(w) : "l"(src + k * gridStride) : "memory");
+            asm volatile ("ld.global.v4.u32 {%0,%1,%2,%3}, [%4];" : "=r"(x), "=r"(y), "=r"(z), "=r"(w) : "l"(a[k]) : "memory");
         }
         dummy ^= x ^ y ^ z ^ w;
     }
@@ -145,32 +146,42 @@ __device__ __forceinline__ uint32_t nvidiaGridLoadBatch(const uint32v4 *src, siz
 }
 #endif
 
-// Reads every element of src[0..n) once with this thread's share of the grid-stride loop: batches of N loads, then single loads for the rest
+// Position of a thread in the grid sequence; n (elements in the array) must fit into 31 bits
+struct GridPosition
+{
+    uint32_t i, step, n;
+
+    __device__ __forceinline__ GridPosition(uint32_t thread, uint32_t step, size_t n) : i(thread % static_cast<uint32_t>(n)), step(step % static_cast<uint32_t>(n)), n(static_cast<uint32_t>(n)) {}
+
+    // Returns the current element and moves on by the step
+    __device__ __forceinline__ uint32_t next()
+    {
+        const uint32_t current = i;
+        i += step;
+        if (i >= n) { i -= n; }
+        return current;
+    }
+};
+
+// This thread's share of the reads: batches of N loads
 template <uint32_t LoadsPerBatch, bool BypassL1>
-__device__ __forceinline__ uint32_t gridReadPass(const uint32v4 *src, size_t first, size_t n, size_t gridStride)
+__device__ __forceinline__ uint32_t gridRead(const uint32v4 *src, GridPosition position, size_t accesses)
 {
     uint32_t dummy = 0;
-    size_t i = first;
 
-    for (; i + (LoadsPerBatch - 1) * gridStride < n; i += LoadsPerBatch * gridStride)
+    for (size_t done = 0; done < accesses; done += LoadsPerBatch)
     {
+        const uint32v4 *a[LoadsPerBatch];
+
+        #pragma unroll
+        for (uint32_t k = 0; k < LoadsPerBatch; ++k) { a[k] = src + position.next(); }
+
         #ifdef __HIP_PLATFORM_AMD__
-        amdGridLoadBatch<LoadsPerBatch, BypassL1>(src + i, gridStride);
+        amdGridLoadBatch<LoadsPerBatch, BypassL1>(a);
         #endif
 
         #ifdef __HIP_PLATFORM_NVIDIA__
-        dummy ^= nvidiaGridLoadBatch<LoadsPerBatch, BypassL1>(src + i, gridStride);
-        #endif
-    }
-
-    for (; i < n; i += gridStride)
-    {
-        #ifdef __HIP_PLATFORM_AMD__
-        amdGridLoadBatch<1, BypassL1>(src + i, gridStride);
-        #endif
-
-        #ifdef __HIP_PLATFORM_NVIDIA__
-        dummy ^= nvidiaGridLoadBatch<1, BypassL1>(src + i, gridStride);
+        dummy ^= nvidiaGridLoadBatch<LoadsPerBatch, BypassL1>(a);
         #endif
     }
 
