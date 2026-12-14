@@ -187,3 +187,22 @@ __device__ __forceinline__ uint32_t gridRead(const uint32v4 *src, GridPosition p
 
     return dummy;
 }
+
+// This thread's share of the writes. WriteThrough only has an effect on NVIDIA (st.global.wt, used for main memory).
+template <bool WriteThrough>
+__device__ __forceinline__ void gridWrite(uint32v4 *dst, GridPosition position, size_t accesses, const uint32v4 &data)
+{
+    for (size_t done = 0; done < accesses; ++done)
+    {
+        uint32v4 *address = dst + position.next();
+
+        #ifdef __HIP_PLATFORM_AMD__
+        __asm__ volatile ("flat_store_dwordx4 %0, %1\n\t" : : "v"(address), "v"(data) : "memory");
+        #endif
+
+        #ifdef __HIP_PLATFORM_NVIDIA__
+        if constexpr (WriteThrough) { __asm__ volatile ("st.global.wt.v4.u32 [%0], {%1,%2,%3,%4};\n\t" : : "l"(address), "r"(data.x), "r"(data.y), "r"(data.z), "r"(data.w) : "memory"); }
+        else                        { __asm__ volatile ("st.global.v4.u32 [%0], {%1,%2,%3,%4};\n\t" : : "l"(address), "r"(data.x), "r"(data.y), "r"(data.z), "r"(data.w) : "memory"); }
+        #endif
+    }
+}

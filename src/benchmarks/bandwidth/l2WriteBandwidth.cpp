@@ -13,38 +13,23 @@
 static constexpr auto WARMUP_REPS = 512;
 
 
-// Writes the array with all blocks; every rep starts at the data of the next block
-__global__ void l2WriteBandwidthKernel(uint32v4* __restrict__ dst, size_t n, size_t reps)
+// Writes the array with all blocks
+__global__ void l2WriteBandwidthKernel(uint32v4* __restrict__ dst, size_t n, size_t accesses)
 {
-    // read once, on AMD the "memory" clobber of the asm would reload them in every iteration
-    const size_t blockStride = blockDim.x;
-    const size_t gridStride = static_cast<size_t>(gridDim.x) * blockStride;
-    const uint32_t tid = static_cast<uint32_t>(blockIdx.x * blockStride + threadIdx.x);
+    const uint32_t tid = blockIdx.x * blockDim.x + threadIdx.x;
     const uint32v4 data = {tid, tid + 1, tid + 2, tid + 3};
 
-    for (size_t j = 0; j < reps; ++j)
-    {
-        const size_t first = ((blockIdx.x + j) * blockStride + threadIdx.x) % gridStride;
-
-        for (size_t i = first; i < n; i += gridStride)
-        {
-            #ifdef __HIP_PLATFORM_AMD__
-            __asm__ volatile ("flat_store_dwordx4 %0, %1\n\t" : : "v"(dst + i), "v"(data) : "memory");
-            #endif
-
-            #ifdef __HIP_PLATFORM_NVIDIA__
-            __asm__ volatile ("st.global.v4.u32 [%0], {%1,%2,%3,%4};\n\t" : : "l"(dst + i), "r"(data.x), "r"(data.y), "r"(data.z), "r"(data.w) : "memory");
-            #endif
-        }
-    }
+    gridWrite<false>(dst, GridPosition(tid, gridDim.x * blockDim.x, n), accesses, data);
 }
 
 static std::tuple<double, double> l2WriteBandwidthLauncher(size_t arraySizeBytes, uint32_t numBlocks, uint32_t numThreads, size_t reps) 
 { 
+    const size_t accesses = accessesPerThread(arraySizeBytes / sizeof(uint32v4), reps, numBlocks, numThreads, 1);
+
     uint32v4 *d_dstArr = util::allocateGPUMemory<uint32v4>(arraySizeBytes / sizeof(uint32v4));
 
     // warm up L2
-    l2WriteBandwidthKernel<<<numBlocks, numThreads>>>(d_dstArr, arraySizeBytes / sizeof(uint32v4), WARMUP_REPS);
+    l2WriteBandwidthKernel<<<numBlocks, numThreads>>>(d_dstArr, arraySizeBytes / sizeof(uint32v4), accessesPerThread(arraySizeBytes / sizeof(uint32v4), WARMUP_REPS, numBlocks, numThreads, 1));
     util::hipCheck(hipGetLastError());
     
     // Use events to measure timings
@@ -53,7 +38,7 @@ static std::tuple<double, double> l2WriteBandwidthLauncher(size_t arraySizeBytes
 
     util::hipCheck(hipDeviceSynchronize());
     util::hipCheck(hipEventRecord(start));
-    l2WriteBandwidthKernel<<<numBlocks, numThreads>>>(d_dstArr, arraySizeBytes / sizeof(uint32v4), reps);
+    l2WriteBandwidthKernel<<<numBlocks, numThreads>>>(d_dstArr, arraySizeBytes / sizeof(uint32v4), accesses);
     util::hipCheck(hipGetLastError());
     util::hipCheck(hipEventRecord(end));
     util::hipCheck(hipDeviceSynchronize());
@@ -64,7 +49,7 @@ static std::tuple<double, double> l2WriteBandwidthLauncher(size_t arraySizeBytes
     util::hipCheck(hipEventDestroy(end));
     util::hipCheck(hipFree(d_dstArr));
     
-    double dataGiB = (double) arraySizeBytes * reps / (1 * GiB); // Convert to GiB
+    const double dataGiB = gridDataGiB(numBlocks, numThreads, accesses);
     double timeS = elapsedMs / MS_PER_SECOND;
     
     return {timeS, dataGiB / timeS};
@@ -75,7 +60,7 @@ namespace benchmark {
     {
         util::hipDeviceReset();
 
-        const size_t arraySizeBytes = l2SizeBytes * 0.8; // 80% L2 size, L1 is bypassed
+        const size_t arraySizeBytes = alignedArraySize(l2SizeBytes * 0.8); // 80% L2 size, L1 is bypassed
 
         CacheBandwidthResult result(arraySizeBytes, 0);
         initMultiBlockGrid(result, MIN_REPS, MAX_REPS);
@@ -97,6 +82,7 @@ namespace benchmark {
             for (size_t ti = numThreadSteps; ti-- > lowestThreadIndex; )
             {
                 const uint32_t numThreads = result.threadsTested[ti];
+
                 double bestThisThread = 0.0;
 
                 for (size_t ri = 0; ri < numRepSteps; ++ri)
