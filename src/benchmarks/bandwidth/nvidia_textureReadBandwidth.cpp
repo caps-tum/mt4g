@@ -171,6 +171,10 @@ namespace benchmark
                 result.bandwidthGridGiBs.push_back(bandwidthResults);
             }
 
+            rerunBestConfiguration(result, [&](size_t reps) {
+                return textureReadBandwidthLauncher(arraySizeBytes, result.numThreads, result.loadsPerBatch, reps);
+            });
+
             return result;
         }
     }

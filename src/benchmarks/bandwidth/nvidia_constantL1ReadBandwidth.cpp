@@ -1,4 +1,5 @@
 #include "benchmarks/benchmark.hpp"
+#include "benchmarks/bandwidth/common/bandwidthSweep.hpp"
 #include "utils/util.hpp"
 #include "const/constArray16384.hpp"
 
@@ -207,6 +208,12 @@ namespace benchmark
 
                 result.bandwidthGridGiBs.push_back(bandwidthResults);
             }
+
+            rerunBestConfiguration(result, [&](size_t reps) {
+                auto [cycles, timeS, bandwidth] = constantL1ReadBandwidthLauncher(arraySizeBytes, result.numThreads, reps);
+                result.cycles = cycles;
+                return std::tuple(timeS, bandwidth);
+            });
 
             return result;
         }

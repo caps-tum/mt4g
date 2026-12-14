@@ -157,6 +157,10 @@ namespace benchmark {
                 result.bandwidthGridGiBs.push_back(bandwidthResults);
             }
 
+            rerunBestConfiguration(result, [&](size_t reps) {
+                return sL1ReadBandwidthLauncher(arraySizeBytes, result.numThreads, result.loadsPerBatch, reps);
+            });
+
             return result;
         }
     }

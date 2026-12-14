@@ -5,8 +5,10 @@
 #include "utils/util.hpp"
 
 #include <algorithm>
+#include <cmath>
 #include <cstdint>
 #include <cstddef>
+#include <tuple>
 #include <vector>
 
 // Fills the block/thread/rep axes of a multi-block sweep and marks all grid cells as unmeasured.
@@ -34,6 +36,18 @@ inline void initMultiBlockGrid(CacheBandwidthResult &result, size_t minReps, siz
 
     result.bandwidth3D.assign(result.blocksTested.size(), std::vector<std::vector<double>>(
         result.threadsTested.size(), std::vector<double>(result.repsTested.size(), UNMEASURED_BANDWIDTH)));
+}
+
+// Runs the best configuration of a sweep once more, with enough reps to take about FINAL_RUN_SECONDS, and reports this run.
+// launch takes the number of reps and returns {seconds, GiB/s}.
+// Not for main memory: with more reps, the last level cache would serve a part of the accesses.
+template <typename Launcher>
+void rerunBestConfiguration(CacheBandwidthResult &result, Launcher launch)
+{
+    if (result.time <= 0.0) { return; } // the sweep measured nothing
+
+    result.numReps *= static_cast<size_t>(std::ceil(FINAL_RUN_SECONDS / result.time));
+    std::tie(result.time, result.measuredBandwidth) = launch(result.numReps);
 }
 
 // Accesses per thread so that the whole grid accesses n elements about reps times: whole batches only, rounded down, at least one batch

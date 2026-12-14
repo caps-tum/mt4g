@@ -130,6 +130,10 @@ namespace benchmark {
             result.bandwidthGridGiBs.push_back(bandwidthResults);
         }
 
+        rerunBestConfiguration(result, [&](size_t reps) {
+            return sharedWriteBandwidthStaticLauncher(result.numThreads, reps);
+        });
+
         return result;
     }
 }

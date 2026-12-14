@@ -162,6 +162,10 @@ namespace benchmark {
                 }
             }
             
+            rerunBestConfiguration(result, [&](size_t reps) {
+                return l3ReadBandwidthLauncher(arraySizeBytes, result.numBlocks, result.numThreads, result.loadsPerBatch, reps, allocType);
+            });
+
             return result;
         }
     }

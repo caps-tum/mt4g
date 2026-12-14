@@ -134,6 +134,10 @@ namespace benchmark
             result.bandwidthGridGiBs.push_back(bandwidthResults);
         }
 
+        rerunBestConfiguration(result, [&](size_t reps) {
+            return l1WriteBandwidthLauncher(arraySizeBytes, result.numThreads, reps, stream);
+        });
+
         util::hipCheck(hipStreamDestroy(stream));
 
         return result;
