@@ -12,13 +12,13 @@
 static constexpr auto WARMUP_REPS = 512;
 
 
-// Writes the array with all blocks
+// Writes the array with all blocks, every wave with its own step so that L2 does not absorb the writes (see ownStep)
 __global__ void l3WriteBandwidthKernel(uint32v4* __restrict__ dst, size_t n, size_t accesses)
 {
     const uint32_t tid = blockIdx.x * blockDim.x + threadIdx.x;
     const uint32v4 data = {tid, tid + 1, tid + 2, tid + 3};
 
-    gridWrite<false>(dst, GridPosition(tid, gridDim.x * blockDim.x, n), accesses, data);
+    gridWrite<false>(dst, GridPosition(tid, ownStep(tid, gridDim.x * blockDim.x), n), accesses, data);
 }
 
 static std::tuple<double, double> l3WriteBandwidthLauncher(size_t arraySizeBytes, uint32_t numBlocks, uint32_t numThreads, size_t reps, util::AllocatorType allocType = util::AllocatorType::HipMalloc)
@@ -60,7 +60,8 @@ namespace benchmark {
         {
             util::hipDeviceReset();
 
-            const size_t arraySizeBytes = alignedArraySize(util::max(l2SizeBytes * (util::getNumComputeDies() + 2), l3SizeBytes / 4));
+            // A power of two, as required by ownStep
+            const size_t arraySizeBytes = powerOfTwoArraySize(util::max(l2SizeBytes * (util::getNumComputeDies() + 2), l3SizeBytes / 4));
 
             CacheBandwidthResult result(arraySizeBytes, 0);
             initMultiBlockGrid(result, MIN_REPS, MAX_REPS);

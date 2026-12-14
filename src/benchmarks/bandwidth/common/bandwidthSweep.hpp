@@ -58,6 +58,14 @@ inline double gridDataGiB(uint32_t numBlocks, uint32_t numThreads, size_t access
 // Array size rounded down to whole 1 KiB lines (64 threads * 16 bytes), so that a warp/wave never straddles the wrap-around
 inline size_t alignedArraySize(size_t bytes) { return bytes / 1024 * 1024; }
 
+// Largest power of two that is not larger than the given size (needed by ownStep)
+inline size_t powerOfTwoArraySize(size_t bytes)
+{
+    size_t size = 1;
+    while (size * 2 <= bytes) { size *= 2; }
+    return size;
+}
+
 // Time in seconds that a kernel measured with __globaltimer() and wrote to d_ticks
 inline double globalTimerSeconds(const uint64_t *d_ticks)
 {

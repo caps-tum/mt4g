@@ -163,6 +163,32 @@ struct GridPosition
     }
 };
 
+// Step for the L3 benchmarks: every warp/wave has its own. Counted in lines of 1 KiB (64 threads * 16 bytes), wave w of N waves accesses
+//
+//     line(w, i) = (i * (N + 2*w) + w) % num_lines        in iteration i
+//
+// L3 can only be reached through L2, and none of the cache flags tested on MI300A (sc0, sc1, nt) changed that. So the access order has to
+// make sure that a line has left L2 before it is accessed again.
+//
+// Why the common step N of the other benchmarks does not work here, line(w, i) = (i * N + w) % num_lines:
+// Some wave v accesses in iteration i + k the line that w accesses in iteration i. As both move on by the same N, this holds for EVERY i:
+// v follows w for the whole run. The waves are not synchronized. Once v is about k iterations ahead of w, both access the same lines at about
+// the same time, and L2 serves the second access, again and again. Constants (i*N + b + c) or factors (i*N + c*b) only change which wave is
+// followed. On MI300A, up to 50 % of the reads hit L2, and the sweep reports the configuration with the most hits as the L3 bandwidth.
+//
+// Why the own step works:
+// - The steps of two waves differ by 2*(v - w) lines. If they access the same line once, their next lines are 2*(v - w) apart: waves meet, but
+//   never follow each other, no matter how far they drift apart. A line is in L2 only by chance, with a probability of about
+//   L2 size / array size (MI300A: 4 MiB / 64 MiB = 6 %, confirmed with hardware counters for all blocks x threads x loads per batch).
+// - "| 1" makes the step odd, and num_lines is a power of two (see powerOfTwoArraySize). They have no common divisor, so a wave accesses
+//   every line of the array before it repeats one.
+// - In one iteration, neighbouring waves are 2*i + 1 lines apart. This is odd as well, so up to num_lines waves access different lines.
+__device__ __forceinline__ uint32_t ownStep(uint32_t thread, uint32_t gridThreads)
+{
+    constexpr uint32_t LINE = 64; // elements
+    return ((gridThreads / LINE + 2 * (thread / LINE)) | 1u) * LINE;
+}
+
 // This thread's share of the reads: batches of N loads
 template <uint32_t LoadsPerBatch, bool BypassL1>
 __device__ __forceinline__ uint32_t gridRead(const uint32v4 *src, GridPosition position, size_t accesses)

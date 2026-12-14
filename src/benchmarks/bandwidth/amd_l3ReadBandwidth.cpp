@@ -14,14 +14,14 @@
 static constexpr auto WARMUP_REPS = 512;
 
 
-// Reads the array with all blocks
+// Reads the array with all blocks, every wave with its own step so that L2 does not serve the reads (see ownStep)
 template <uint32_t LoadsPerBatch>
 __global__ void l3ReadBandwidthKernel(uint32_t* __restrict__ dst, const uint32v4* __restrict__ src, size_t n, size_t accesses)
 {
     CHECK_LOADS_PER_BATCH(LoadsPerBatch, MAX_LOADS_PER_BATCH_MULTIPLE_BLOCKS);
 
     const uint32_t thread = blockIdx.x * blockDim.x + threadIdx.x;
-    const GridPosition position(thread, gridDim.x * blockDim.x, n);
+    const GridPosition position(thread, ownStep(thread, gridDim.x * blockDim.x), n);
 
     dst[threadIdx.x] = gridRead<LoadsPerBatch, false>(src, position, accesses); // prevent dead code elimination
 }
@@ -82,7 +82,8 @@ namespace benchmark {
         {
             util::hipDeviceReset();
 
-            const size_t arraySizeBytes = alignedArraySize(util::max(l2SizeBytes * (util::getNumComputeDies() + 2), l3SizeBytes / 4));
+            // A power of two, as required by ownStep
+            const size_t arraySizeBytes = powerOfTwoArraySize(util::max(l2SizeBytes * (util::getNumComputeDies() + 2), l3SizeBytes / 4));
 
             CacheBandwidthResult result(arraySizeBytes, 0);
             initMultiBlockGrid(result, MIN_REPS, MAX_REPS);
