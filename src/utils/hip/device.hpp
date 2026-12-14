@@ -322,7 +322,7 @@ namespace util {
                 return 64u; // works for CDNA 1-4
 
             // CDNA 5: LLVM target prefix is gfx125
-            if (std::strncmp(prop.gcnArchName, "gfx125"))
+            if (std::strncmp(prop.gcnArchName, "gfx125", 6) == 0)
                 return 128u; // 4 SIMDs * 32 lanes per SIMD
             // CDNA 1-4
             return 64u;
