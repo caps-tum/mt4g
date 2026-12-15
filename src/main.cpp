@@ -943,11 +943,11 @@ int main(int argc, char* argv[]) {
         result["memory"]["main"]["bandwidthAllocator"] = allocatorName;
 
         std::cout << "[Main Memory] Read Bandwidth" << std::endl;
-        CacheBandwidthResult mainMemReadBandwidth = timed("mainMemoryReadBandwidth", [&] { return benchmark::measureMainMemoryReadBandwidthSweep(opts.allocType); });
+        CacheBandwidthResult mainMemReadBandwidth = timed("mainMemoryReadBandwidth", [&] { return benchmark::measureMainMemoryReadBandwidthSweep(deviceProperties.totalGlobalMem, opts.allocType); });
         result["memory"]["main"]["readBandwidth"] = mainMemReadBandwidth;
 
         std::cout << "[Main Memory] Write Bandwidth" << std::endl;
-        CacheBandwidthResult mainMemWriteBandwidth = timed("mainMemoryWriteBandwidth", [&] { return benchmark::measureMainMemoryWriteBandwidthSweep(opts.allocType); });
+        CacheBandwidthResult mainMemWriteBandwidth = timed("mainMemoryWriteBandwidth", [&] { return benchmark::measureMainMemoryWriteBandwidthSweep(deviceProperties.totalGlobalMem, opts.allocType); });
         result["memory"]["main"]["writeBandwidth"] = mainMemWriteBandwidth;
 
         if (opts.rawData || opts.graphs)

@@ -330,16 +330,6 @@ namespace util {
     }
 
     /**
-     * @brief Query how much device memory is free right now, in bytes.
-     */
-    inline size_t getFreeMemoryBytes() {
-        size_t freeBytes = 0;
-        size_t totalBytes = 0;
-        util::hipCheck(hipMemGetInfo(&freeBytes, &totalBytes));
-        return freeBytes;
-    }
-
-    /**
      * @brief Estimate the number of cores per multiprocessor.
      */
     inline uint32_t getNumberOfCoresPerSM() {

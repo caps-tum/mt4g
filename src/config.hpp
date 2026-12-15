@@ -19,5 +19,5 @@ inline constexpr double FINAL_RUN_SECONDS = 0.1;
 // A drop of >=25% from the reference bandwidth ends that sweep.
 inline constexpr double BANDWIDTH_EARLY_TERMINATION_FACTOR = 0.75; // Fraction
 inline constexpr double MS_PER_SECOND = 1000.0; // ms
-inline constexpr size_t DEFAULT_SIZE_DOWN_FACTOR = 2; // Main memory bandwidth uses at most 1/2 of the free memory
+inline constexpr size_t DEFAULT_SIZE_DOWN_FACTOR = 2; // Main memory bandwidth uses at most 1/2 of the total memory
 inline constexpr double SHARED_THRESHOLD = 2.5; // Threshold divisor to determine wether a measure cache latency counts as evicted or not
