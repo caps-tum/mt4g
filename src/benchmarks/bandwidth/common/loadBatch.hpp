@@ -65,7 +65,7 @@ static constexpr uint32_t SHARED_BATCH_PADDING_BYTES = 4096;
 #define AMD_GRID_ADDRESSES_2(a)  AMD_GRID_ADDRESSES_1(a), "v"(a[1])
 #define AMD_GRID_ADDRESSES_4(a)  AMD_GRID_ADDRESSES_2(a), "v"(a[2]), "v"(a[3])
 #define AMD_GRID_ADDRESSES_8(a)  AMD_GRID_ADDRESSES_4(a), "v"(a[4]), "v"(a[5]), "v"(a[6]), "v"(a[7])
-#define AMD_GRID_ADDRESSES_16(a)  AMD_GRID_ADDRESSES_8(a), "v"(a[8]), "v"(a[9]), "v"(a[10]), "v"(a[11]), "v"(a[12]), "v"(a[13]), "v"(a[14]), "v"(a[15])
+#define AMD_GRID_ADDRESSES_16(a) AMD_GRID_ADDRESSES_8(a), "v"(a[8]), "v"(a[9]), "v"(a[10]), "v"(a[11]), "v"(a[12]), "v"(a[13]), "v"(a[14]), "v"(a[15])
 
 // asm with N loads from the addresses a[0], a[1], ..., then the wait; CACHE is the cache policy of the loads
 #define AMD_GRID_BATCH(N, CACHE, a) \
@@ -127,6 +127,7 @@ __device__ __forceinline__ uint32_t nvidiaGridLoadBatch(const uint32v4 *const (&
 {
     uint32_t dummy = 0;
 
+    // Writes out the N loads one after another, with no loop counter or branch between them (the compiler does this alone up to N = 64, the pragma makes it certain)
     #pragma unroll
     for (uint32_t k = 0; k < LoadsPerBatch; ++k)
     {
