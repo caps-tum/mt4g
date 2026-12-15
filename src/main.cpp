@@ -382,12 +382,14 @@ int main(int argc, char* argv[]) {
             }
         }
 
+        // The L2 line size, miss penalty and bandwidth benchmarks measure one L2 (one XCD on AMD, one segment on NVIDIA); in the bandwidth benchmarks every L2 holds the whole array
+        const size_t oneL2SizeBytes = util::getKnownSize(result, VALIDITY_THRESHOLD, "memory", "l2", "size").value_or(deviceProperties.l2CacheSize);
         
         auto l2LineSizeValue = util::getNumeric<size_t>(result, "memory", "l2", "lineSize", "value");
         if (!l2LineSizeValue.has_value()) {
             if (l2FetchGranularity.confidence > VALIDITY_THRESHOLD) {
                 std::cout << "[L2] Line Size" << std::endl;
-                CacheLineSizeResult l2LineSize = timed("l2LineSize", [&] { return benchmark::measureL2LineSize(deviceProperties.l2CacheSize, l2FetchGranularity.size); }); // Unreliable on AMD because L2 Size Benchmarks are complicated
+                CacheLineSizeResult l2LineSize = timed("l2LineSize", [&] { return benchmark::measureL2LineSize(oneL2SizeBytes, l2FetchGranularity.size); }); // Unreliable on AMD because L2 Size Benchmarks are complicated
                 result["memory"]["l2"]["lineSize"] = l2LineSize;
                 if (opts.graphs) {
                     util::exportChartsReduced(l2LineSize.timings, util::average<uint32_t>, fancyName + " - L2 Line Size", {}, "Bytes", "Cycles", graphDir.string());
@@ -404,7 +406,7 @@ int main(int argc, char* argv[]) {
         }
         if (l2LineSizeValue.has_value()) {
             std::cout << "[L2] Miss Penalty" << std::endl;
-            double l2MissPenalty = timed("l2MissPenalty", [&] { return benchmark::measureL2MissPenalty(deviceProperties.l2CacheSize, l2LineSizeValue.value(), l2Latency.mean); });
+            double l2MissPenalty = timed("l2MissPenalty", [&] { return benchmark::measureL2MissPenalty(oneL2SizeBytes, l2LineSizeValue.value(), l2Latency.mean); });
             result["memory"]["l2"]["missPenalty"] = {
                 {"value", l2MissPenalty},
                 {"unit", "cycles"}
@@ -412,9 +414,6 @@ int main(int argc, char* argv[]) {
         } else {
             std::cout << "Could not gather valid L2 Line Size, skipping L2 Miss Penalty benchmarks." << std::endl;
         }
-
-        // The L2 bandwidth benchmarks size their array for one L2 (one XCD on AMD, one segment on NVIDIA): every L2 holds the whole array
-        const size_t oneL2SizeBytes = util::getKnownSize(result, VALIDITY_THRESHOLD, "memory", "l2", "size").value_or(deviceProperties.l2CacheSize);
 
         std::cout << "[L2] Read Bandwidth" << std::endl;
         CacheBandwidthResult l2ReadBandwidth = timed("l2ReadBandwidth", [&] { return benchmark::measureL2ReadBandwidthSweep(oneL2SizeBytes); });
