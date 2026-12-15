@@ -365,10 +365,14 @@ int main(int argc, char* argv[]) {
         } else {
             std::cout << "[L2] Segment Size" << std::endl;
             CacheSizeResult l2SegmentSize = timed("l2SegmentSize", [&] { return benchmark::measureL2SegmentSize(deviceProperties.l2CacheSize, l2FetchGranularity.confidence > VALIDITY_THRESHOLD ? l2FetchGranularity.size : MIN_EXPECTED_LINE_SIZE); });
-            result["memory"]["l2"]["segmentSize"] = l2SegmentSize;
             if (l2SegmentSize.confidence > VALIDITY_THRESHOLD) {
-                // the segment size divides the full L2 size (see measureL2SegmentSize)
+                // l2.size is one segment and l2.amount the number of segments, like one L2 per XCD on AMD.
+                // The segment size divides the full L2 size (see measureL2SegmentSize).
+                result["memory"]["l2"]["size"] = l2SegmentSize;
                 result["memory"]["l2"]["amount"] = deviceProperties.l2CacheSize / l2SegmentSize.size;
+            } else {
+                // l2.size stays the full L2 from the driver
+                result["memory"]["l2"]["amount"] = 1;
             }
             if (opts.graphs) {
                 util::exportChartMinMaxAvgRed(l2SegmentSize.timings, fancyName + " - L2 Segment Size", {l2SegmentSize.size}, "Bytes", "Cycles", graphDir.string());
@@ -904,12 +908,7 @@ int main(int argc, char* argv[]) {
         if (hasL3) {
             lastLevelCacheSize = util::getKnownSize(result, VALIDITY_THRESHOLD, "memory", "l3", "size");
         } else {
-            // TODO: l2.size is per instance on AMD but the total on NVIDIA (driver value), so this gives 2x the L2 there;
-            // fix when unifying the JSON size semantics
             auto l2Size = util::getKnownSize(result, VALIDITY_THRESHOLD, "memory", "l2", "size");
-            if (!l2Size.has_value()) {
-                l2Size = util::getKnownSize(result, VALIDITY_THRESHOLD, "memory", "l2", "segmentSize");
-            }
             if (l2Size.has_value()) {
                 lastLevelCacheSize = l2Size.value() * util::getNumeric<size_t>(result, "memory", "l2", "amount").value_or(1);
             }
