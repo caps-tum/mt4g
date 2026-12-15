@@ -87,6 +87,8 @@ namespace benchmark {
             {
                 const uint32_t numThreads = result.threadsTested[ti];
 
+                if (!gridFitsArray(numBlocks, numThreads, arraySizeBytes)) { continue; }
+
                 auto [timeS, bandwidth] = mainMemoryWriteBandwidthSweepLauncher(arraySizeBytes, numBlocks, numThreads, 1, allocType);
 
                 result.bandwidth3D[bi][ti][0] = bandwidth;

@@ -109,6 +109,8 @@ namespace benchmark {
             {
                 const uint32_t numThreads = result.threadsTested[ti];
 
+                if (!gridFitsArray(numBlocks, numThreads, arraySizeBytes)) { continue; }
+
                 double bestThisThread = 0.0;
 
                 for (uint32_t loadsPerBatch = 1; loadsPerBatch <= MAX_LOADS_PER_BATCH_MULTIPLE_BLOCKS; loadsPerBatch *= 2)

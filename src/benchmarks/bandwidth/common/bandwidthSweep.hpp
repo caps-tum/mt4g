@@ -58,6 +58,13 @@ inline void checkArrayFitsGridPosition(size_t numElements)
     if (numElements > (size_t(1) << 31)) { throw std::invalid_argument("Array too large for GridPosition: " + std::to_string(numElements) + " elements"); }
 }
 
+// A grid may have at most as many threads as the array has elements. With more, several threads start at the same element and
+// move on by the same step, so they read the same address at the same time for the whole run.
+inline bool gridFitsArray(uint32_t numBlocks, uint32_t numThreads, size_t arraySizeBytes)
+{
+    return static_cast<size_t>(numBlocks) * numThreads <= arraySizeBytes / sizeof(uint32v4);
+}
+
 // Accesses per thread so that the whole grid accesses n elements about reps times: whole batches only, rounded down, at least one batch
 inline size_t accessesPerThread(size_t n, size_t reps, uint32_t numBlocks, uint32_t numThreads, uint32_t loadsPerBatch)
 {
