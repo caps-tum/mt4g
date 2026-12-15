@@ -5,6 +5,8 @@
 
 #include <vector>
 #include <numeric>
+#include <cmath>
+#include <tuple>
 
 static constexpr auto WARMUP_REPS = 128;
 
@@ -127,9 +129,12 @@ namespace benchmark {
                 result.bandwidthGridGiBs.push_back(bandwidthResults);
             }
 
-            rerunBestConfiguration(result, [&](size_t reps) {
-                return sL1WriteBandwidthLauncher(arraySizeBytes, result.numThreads, reps);
-            });
+            // Run the best configuration once more, for about FINAL_RUN_SECONDS, and report this run
+            if (result.time > 0.0)
+            {
+                result.numReps *= static_cast<size_t>(std::ceil(FINAL_RUN_SECONDS / result.time));
+                std::tie(result.time, result.measuredBandwidth) = sL1WriteBandwidthLauncher(arraySizeBytes, result.numThreads, result.numReps);
+            }
 
             return result;
         }

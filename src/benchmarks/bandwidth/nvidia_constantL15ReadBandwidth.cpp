@@ -7,6 +7,8 @@
 #include <cstdlib>
 #include <string>
 #include <algorithm>
+#include <cmath>
+#include <tuple>
 
 static constexpr auto WARMUP_REPS = 8;
 
@@ -235,11 +237,12 @@ namespace benchmark
                 result.bandwidthGridGiBs.push_back(bandwidthResults);
             }
 
-            rerunBestConfiguration(result, [&](size_t reps) {
-                auto [cycles, timeS, bandwidth] = constantL15ReadBandwidthLauncher(arraySizeBytes, result.numThreads, reps, strideBytes);
-                result.cycles = cycles;
-                return std::tuple(timeS, bandwidth);
-            });
+            // Run the best configuration once more, for about FINAL_RUN_SECONDS, and report this run
+            if (result.time > 0.0)
+            {
+                result.numReps *= static_cast<size_t>(std::ceil(FINAL_RUN_SECONDS / result.time));
+                std::tie(result.cycles, result.time, result.measuredBandwidth) = constantL15ReadBandwidthLauncher(arraySizeBytes, result.numThreads, result.numReps, strideBytes);
+            }
 
             return result;
         }

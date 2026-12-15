@@ -14,6 +14,7 @@ inline constexpr size_t DEFAULT_ROUNDS = 10; // Bandwidth rounds
 inline constexpr size_t MIN_REPS = 2048; // 2^11
 inline constexpr size_t MAX_REPS = 2048; // 2^11
 // The sweeps use short runs. The best configuration is then run once more for about this long, and this run is reported.
+// Not for main memory: with more reps, the last level cache would serve a part of the accesses.
 inline constexpr double FINAL_RUN_SECONDS = 0.1;
 // Early termination threshold for block/thread bandwidth sweeps.
 // A drop of >=25% from the reference bandwidth ends that sweep.

@@ -8,6 +8,8 @@
 #include <algorithm>
 #include <stdexcept>
 #include <string>
+#include <cmath>
+#include <tuple>
 
 static constexpr auto WARMUP_REPS = 128;
 static_assert(MIN_REPS % MAX_LOADS_PER_BATCH_SINGLE_BLOCK == 0 && WARMUP_REPS % MAX_LOADS_PER_BATCH_SINGLE_BLOCK == 0, "loads per batch must divide the repetitions");
@@ -157,9 +159,12 @@ namespace benchmark {
                 result.bandwidthGridGiBs.push_back(bandwidthResults);
             }
 
-            rerunBestConfiguration(result, [&](size_t reps) {
-                return sL1ReadBandwidthLauncher(arraySizeBytes, result.numThreads, result.loadsPerBatch, reps);
-            });
+            // Run the best configuration once more, for about FINAL_RUN_SECONDS, and report this run
+            if (result.time > 0.0)
+            {
+                result.numReps *= static_cast<size_t>(std::ceil(FINAL_RUN_SECONDS / result.time));
+                std::tie(result.time, result.measuredBandwidth) = sL1ReadBandwidthLauncher(arraySizeBytes, result.numThreads, result.loadsPerBatch, result.numReps);
+            }
 
             return result;
         }

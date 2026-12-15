@@ -10,6 +10,8 @@
 #include <limits>
 #include <stdexcept>
 #include <string>
+#include <cmath>
+#include <tuple>
 
 static constexpr auto WARMUP_REPS = 512;
 
@@ -165,9 +167,12 @@ namespace benchmark {
                 }
             }
             
-            rerunBestConfiguration(result, [&](size_t reps) {
-                return l3ReadBandwidthLauncher(arraySizeBytes, result.numBlocks, result.numThreads, result.loadsPerBatch, reps, allocType);
-            });
+            // Run the best configuration once more, for about FINAL_RUN_SECONDS, and report this run
+            if (result.time > 0.0)
+            {
+                result.numReps *= static_cast<size_t>(std::ceil(FINAL_RUN_SECONDS / result.time));
+                std::tie(result.time, result.measuredBandwidth) = l3ReadBandwidthLauncher(arraySizeBytes, result.numBlocks, result.numThreads, result.loadsPerBatch, result.numReps, allocType);
+            }
 
             return result;
         }

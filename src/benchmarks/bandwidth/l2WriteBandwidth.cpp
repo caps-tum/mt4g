@@ -9,6 +9,8 @@
 #include <optional>
 #include <algorithm>
 #include <limits>
+#include <cmath>
+#include <tuple>
 
 static constexpr auto WARMUP_REPS = 512;
 
@@ -122,9 +124,12 @@ namespace benchmark {
             }
         }
 
-        rerunBestConfiguration(result, [&](size_t reps) {
-            return l2WriteBandwidthLauncher(arraySizeBytes, result.numBlocks, result.numThreads, reps);
-        });
+        // Run the best configuration once more, for about FINAL_RUN_SECONDS, and report this run
+        if (result.time > 0.0)
+        {
+            result.numReps *= static_cast<size_t>(std::ceil(FINAL_RUN_SECONDS / result.time));
+            std::tie(result.time, result.measuredBandwidth) = l2WriteBandwidthLauncher(arraySizeBytes, result.numBlocks, result.numThreads, result.numReps);
+        }
 
         return result;
     }

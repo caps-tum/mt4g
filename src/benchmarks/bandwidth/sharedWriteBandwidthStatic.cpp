@@ -5,6 +5,8 @@
 
 #include <vector>
 #include <numeric>
+#include <cmath>
+#include <tuple>
 
 static constexpr auto SIZE = 32 * KiB;
 static constexpr auto NUM_ELEMENTS = SIZE / 16;
@@ -130,9 +132,12 @@ namespace benchmark {
             result.bandwidthGridGiBs.push_back(bandwidthResults);
         }
 
-        rerunBestConfiguration(result, [&](size_t reps) {
-            return sharedWriteBandwidthStaticLauncher(result.numThreads, reps);
-        });
+        // Run the best configuration once more, for about FINAL_RUN_SECONDS, and report this run
+        if (result.time > 0.0)
+        {
+            result.numReps *= static_cast<size_t>(std::ceil(FINAL_RUN_SECONDS / result.time));
+            std::tie(result.time, result.measuredBandwidth) = sharedWriteBandwidthStaticLauncher(result.numThreads, result.numReps);
+        }
 
         return result;
     }
