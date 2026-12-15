@@ -79,14 +79,14 @@ static std::tuple<double, double> mainMemoryReadBandwidthSweepLauncher(size_t ar
 }
 
 namespace benchmark {
-    CacheBandwidthResult measureMainMemoryReadBandwidthSweep(size_t mainMemorySizeBytes, util::AllocatorType allocType) {
+    CacheBandwidthResult measureMainMemoryReadBandwidthSweep(util::AllocatorType allocType) {
         util::hipDeviceReset();
 
         // Main memory bandwidth must be measured with a SINGLE streaming pass over a
         // working set larger than the last level cache. Re-reading a bounded array
         // (the cache-benchmark MIN_REPS/MAX_REPS model) is served from L2 and grossly
-        // over-reports bandwidth, so main memory uses one pass over a ~1 GiB set.
-        size_t arraySizeBytes = util::min(mainMemorySizeBytes / SIZE_DOWN, static_cast<size_t>(1) * 1024 * 1024 * 1024);
+        // over-reports bandwidth, so main memory uses one pass over up to 1 GiB.
+        size_t arraySizeBytes = util::min(util::getFreeMemoryBytes() / SIZE_DOWN, 1 * GiB);
 
         CacheBandwidthResult result(arraySizeBytes, 0);
         initMultiBlockGrid(result, 1, 1); // single streaming pass (see note above)
