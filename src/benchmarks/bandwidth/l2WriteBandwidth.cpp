@@ -65,7 +65,7 @@ namespace benchmark {
     {
         util::hipDeviceReset();
 
-        const size_t arraySizeBytes = alignedArraySize(l2SizeBytes * 0.8); // 80% L2 size, L1 is bypassed
+        const size_t arraySizeBytes = alignedArraySize(l2SizeBytes * 0.8); // 80% of one L2, L1 is bypassed
 
         CacheBandwidthResult result(arraySizeBytes, 0);
         initMultiBlockGrid(result, MIN_REPS, MAX_REPS);

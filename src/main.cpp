@@ -413,12 +413,15 @@ int main(int argc, char* argv[]) {
             std::cout << "Could not gather valid L2 Line Size, skipping L2 Miss Penalty benchmarks." << std::endl;
         }
 
+        // The L2 bandwidth benchmarks size their array for one L2 (one XCD on AMD, one segment on NVIDIA): every L2 holds the whole array
+        const size_t oneL2SizeBytes = util::getKnownSize(result, VALIDITY_THRESHOLD, "memory", "l2", "size").value_or(deviceProperties.l2CacheSize);
+
         std::cout << "[L2] Read Bandwidth" << std::endl;
-        CacheBandwidthResult l2ReadBandwidth = timed("l2ReadBandwidth", [&] { return benchmark::measureL2ReadBandwidthSweep(deviceProperties.l2CacheSize); });
+        CacheBandwidthResult l2ReadBandwidth = timed("l2ReadBandwidth", [&] { return benchmark::measureL2ReadBandwidthSweep(oneL2SizeBytes); });
         result["memory"]["l2"]["readBandwidth"] = l2ReadBandwidth;
 
         std::cout << "[L2] Write Bandwidth" << std::endl;
-        CacheBandwidthResult l2WriteBandwidth = timed("l2WriteBandwidth", [&] { return benchmark::measureL2WriteBandwidthSweep(deviceProperties.l2CacheSize); });
+        CacheBandwidthResult l2WriteBandwidth = timed("l2WriteBandwidth", [&] { return benchmark::measureL2WriteBandwidthSweep(oneL2SizeBytes); });
         result["memory"]["l2"]["writeBandwidth"] = l2WriteBandwidth;
 
         if (opts.rawData || opts.graphs)
