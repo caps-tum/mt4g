@@ -231,20 +231,12 @@ int main(int argc, char* argv[]) {
     #endif
 
     #ifdef __HIP_PLATFORM_AMD__
-    auto l2Size = util::getL2SizeBytes();
-    auto l2Amount = util::getL2Amount();
-    if (l2Size.has_value() && l2Amount.has_value()) {
-        result["memory"]["l2"]["size"] = {
-            {"value", l2Size.value()},
-            {"unit", "bytes"}
-        };
-        result["memory"]["l2"]["amount"] = l2Amount.value();
-    } else {
-        result["memory"]["l2"]["size"] = {
-            {"value", deviceProperties.l2CacheSize},
-            {"unit", "bytes"}
-        };
-    }
+    // l2.size is one L2, l2.amount the number of L2s: one per XCD. (The driver lists a single L2 for all XCDs of an MI300A, so its count is not used.)
+    result["memory"]["l2"]["size"] = {
+        {"value", util::getL2SizeBytes().value_or(deviceProperties.l2CacheSize)},
+        {"unit", "bytes"}
+    };
+    result["memory"]["l2"]["amount"] = util::getNumComputeDies();
     auto l2LineSize = util::getL2LineSizeBytes();
     if (l2LineSize.has_value()) {
         result["memory"]["l2"]["lineSize"] = {
