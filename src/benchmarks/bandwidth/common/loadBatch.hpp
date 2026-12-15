@@ -146,7 +146,7 @@ __device__ __forceinline__ uint32_t nvidiaGridLoadBatch(const uint32v4 *const (&
 }
 #endif
 
-// Position of a thread in the grid sequence; n (elements in the array) must fit into 31 bits
+// Position of a thread in the grid sequence; n (elements in the array) must be at most 2^31 (checkArrayFitsGridPosition)
 struct GridPosition
 {
     uint32_t i, step, n;

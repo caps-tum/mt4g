@@ -46,6 +46,7 @@ static auto mainMemoryReadBandwidthSweepKernelFor(uint32_t loadsPerBatch)
 
 static std::tuple<double, double> mainMemoryReadBandwidthSweepLauncher(size_t arraySizeBytes, uint32_t numBlocks, uint32_t numThreads, uint32_t loadsPerBatch, size_t reps, util::AllocatorType allocType) {
     const size_t numElements = arraySizeBytes / sizeof(uint32v4);
+    checkArrayFitsGridPosition(numElements);
     const size_t warmupAccesses = accessesPerThread(numElements, WARMUP_REPS, numBlocks, numThreads, loadsPerBatch);
     const size_t accesses = accessesPerThread(numElements, reps, numBlocks, numThreads, loadsPerBatch);
 

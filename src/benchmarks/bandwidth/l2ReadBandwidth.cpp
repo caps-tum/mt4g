@@ -46,6 +46,7 @@ static auto l2ReadBandwidthKernelFor(uint32_t loadsPerBatch)
 static std::tuple<double, double> l2ReadBandwidthLauncher(size_t arraySizeBytes, uint32_t numBlocks, uint32_t numThreads, uint32_t loadsPerBatch, size_t reps) 
 { 
     const size_t numElements = arraySizeBytes / sizeof(uint32v4);
+    checkArrayFitsGridPosition(numElements);
     const size_t warmupAccesses = accessesPerThread(numElements, WARMUP_REPS, numBlocks, numThreads, loadsPerBatch);
     const size_t accesses = accessesPerThread(numElements, reps, numBlocks, numThreads, loadsPerBatch);
 

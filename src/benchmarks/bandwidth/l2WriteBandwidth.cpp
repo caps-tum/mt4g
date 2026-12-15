@@ -25,6 +25,7 @@ __global__ void l2WriteBandwidthKernel(uint32v4* __restrict__ dst, size_t n, siz
 static std::tuple<double, double> l2WriteBandwidthLauncher(size_t arraySizeBytes, uint32_t numBlocks, uint32_t numThreads, size_t reps) 
 { 
     const size_t numElements = arraySizeBytes / sizeof(uint32v4);
+    checkArrayFitsGridPosition(numElements);
     const size_t warmupAccesses = accessesPerThread(numElements, WARMUP_REPS, numBlocks, numThreads, 1);
     const size_t accesses = accessesPerThread(numElements, reps, numBlocks, numThreads, 1);
 

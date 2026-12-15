@@ -8,6 +8,8 @@
 #include <cmath>
 #include <cstdint>
 #include <cstddef>
+#include <stdexcept>
+#include <string>
 #include <tuple>
 #include <vector>
 
@@ -48,6 +50,12 @@ void rerunBestConfiguration(CacheBandwidthResult &result, Launcher launch)
 
     result.numReps *= static_cast<size_t>(std::ceil(FINAL_RUN_SECONDS / result.time));
     std::tie(result.time, result.measuredBandwidth) = launch(result.numReps);
+}
+
+// GridPosition counts elements with 32 bits: i + step < 2 * n must not overflow
+inline void checkArrayFitsGridPosition(size_t numElements)
+{
+    if (numElements > (size_t(1) << 31)) { throw std::invalid_argument("Array too large for GridPosition: " + std::to_string(numElements) + " elements"); }
 }
 
 // Accesses per thread so that the whole grid accesses n elements about reps times: whole batches only, rounded down, at least one batch

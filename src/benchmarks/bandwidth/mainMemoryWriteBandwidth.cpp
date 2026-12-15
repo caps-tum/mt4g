@@ -26,6 +26,7 @@ __global__ void mainMemoryWriteBandwidthSweepKernel(uint32v4* __restrict__ dst, 
 
 static std::tuple<double, double> mainMemoryWriteBandwidthSweepLauncher(size_t arraySizeBytes, uint32_t numBlocks, uint32_t numThreads, size_t reps, util::AllocatorType allocType) {
     const size_t numElements = arraySizeBytes / sizeof(uint32v4);
+    checkArrayFitsGridPosition(numElements);
     const size_t warmupAccesses = accessesPerThread(numElements, WARMUP_REPS, numBlocks, numThreads, 1);
     const size_t accesses = accessesPerThread(numElements, reps, numBlocks, numThreads, 1);
 
