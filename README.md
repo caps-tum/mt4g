@@ -200,6 +200,7 @@ flag generates a `README.md` that embeds all graphs and links to the raw data.
 - Cache Line Size detection uses a heuristical approach and is therefore not guaranteed to be correct.
 - Constant L1 shared with L1 is not too reliable. Hence, as a hotfix we repeat the measurements 10 times and on one unsuccessful run return not shared. We are working on a cleaner solution.
 - Incomplete support for CDNA3.
+- On MI300A, each compute die (XCD) reads only about 670 GiB/s from beyond its L2, so the L3 bandwidth shows what the GPU can get from the Infinity Cache, not the peak bandwidth of the cache itself.
 - Runs only on Linux.
 
 ## Repository Layout & Contribution Guidelines
