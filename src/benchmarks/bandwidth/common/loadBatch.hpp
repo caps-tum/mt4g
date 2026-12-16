@@ -147,6 +147,14 @@ __device__ __forceinline__ uint32_t nvidiaGridLoadBatch(const uint32v4 **a)
 
 // Reads `accesses` elements with this thread's share of the grid-stride loop: batches of N loads, then single loads for the rest.
 // After the end of the array, i continues at its beginning, so batches continue into the next rep instead of ending with each pass.
+// On NVIDIA, i goes back to this thread's first element instead, so that no two threads read the same element: NVIDIA merges reads
+// of the same sector by different SMs before L2. When i continues at the beginning of the array, warps catch up with each other and
+// read the same sectors together; on GH200 up to 31 % of the reads then did not reach L2, and L2 read varied from 9.3k to 11.9k GiB/s.
+// AMD does not merge (MI300A: every read reaches L2), and going back to the first element would hurt there (MI300A: L2 read 7 % slower,
+// L3 read mostly from L1).
+// TODO: one order for both vendors in which warps never read the same sectors together but still go through the whole array,
+// e.g. the own step per wave of the L3 benchmarks (see ownStep). Going back to the first element may be a few % slower than what
+// L2 can deliver (GH200: 8.6k GiB/s, while L2 served up to 9.0k GiB/s when i continued at the beginning of the array).
 // step is the grid stride; in the L3 benchmarks every wave has its own step (see ownStep).
 // 32-bit indices: with size_t, the wrap-around made L2 read 12 % slower on MI210
 template <uint32_t LoadsPerBatch, bool BypassL1>
@@ -165,7 +173,14 @@ __device__ __forceinline__ uint32_t gridRead(const uint32v4 *src, uint32_t first
         {
             a[k] = src + i;
             i += step;
+
+            #ifdef __HIP_PLATFORM_AMD__
             if (i >= n) { i -= n; }
+            #endif
+
+            #ifdef __HIP_PLATFORM_NVIDIA__
+            if (i >= n) { i = first; }
+            #endif
         }
 
         #ifdef __HIP_PLATFORM_AMD__
@@ -181,7 +196,14 @@ __device__ __forceinline__ uint32_t gridRead(const uint32v4 *src, uint32_t first
     {
         const uint32v4 *a[1] = {src + i};
         i += step;
+
+        #ifdef __HIP_PLATFORM_AMD__
         if (i >= n) { i -= n; }
+        #endif
+
+        #ifdef __HIP_PLATFORM_NVIDIA__
+        if (i >= n) { i = first; }
+        #endif
 
         #ifdef __HIP_PLATFORM_AMD__
         amdGridLoadBatch<1, BypassL1>(a);
