@@ -231,12 +231,20 @@ int main(int argc, char* argv[]) {
     #endif
 
     #ifdef __HIP_PLATFORM_AMD__
-    // l2.size is one L2, l2.amount the number of L2s: one per XCD. (The driver lists a single L2 for all XCDs of an MI300A, so its count is not used.)
-    result["memory"]["l2"]["size"] = {
-        {"value", util::getL2SizeBytes().value_or(deviceProperties.l2CacheSize)},
-        {"unit", "bytes"}
-    };
-    result["memory"]["l2"]["amount"] = util::getNumComputeDies();
+    auto l2Size = util::getL2SizeBytes();
+    auto l2Amount = util::getL2Amount();
+    if (l2Size.has_value() && l2Amount.has_value()) {
+        result["memory"]["l2"]["size"] = {
+            {"value", l2Size.value()},
+            {"unit", "bytes"}
+        };
+        result["memory"]["l2"]["amount"] = l2Amount.value();
+    } else {
+        result["memory"]["l2"]["size"] = {
+            {"value", deviceProperties.l2CacheSize},
+            {"unit", "bytes"}
+        };
+    }
     auto l2LineSize = util::getL2LineSizeBytes();
     if (l2LineSize.has_value()) {
         result["memory"]["l2"]["lineSize"] = {
@@ -366,8 +374,7 @@ int main(int argc, char* argv[]) {
             std::cout << "[L2] Segment Size" << std::endl;
             CacheSizeResult l2SegmentSize = timed("l2SegmentSize", [&] { return benchmark::measureL2SegmentSize(deviceProperties.l2CacheSize, l2FetchGranularity.confidence > VALIDITY_THRESHOLD ? l2FetchGranularity.size : MIN_EXPECTED_LINE_SIZE); });
             if (l2SegmentSize.confidence > VALIDITY_THRESHOLD) {
-                // l2.size is one segment and l2.amount the number of segments, like one L2 per XCD on AMD.
-                // The segment size divides the full L2 size (see measureL2SegmentSize).
+                // l2.size is one segment, like one L2 per XCD on AMD; the segment size divides the full L2 size (see measureL2SegmentSize)
                 result["memory"]["l2"]["size"] = l2SegmentSize;
                 result["memory"]["l2"]["amount"] = deviceProperties.l2CacheSize / l2SegmentSize.size;
             } else {
@@ -382,7 +389,7 @@ int main(int argc, char* argv[]) {
             }
         }
 
-        // The L2 line size, miss penalty and bandwidth benchmarks measure one L2 (one XCD on AMD, one segment on NVIDIA); in the bandwidth benchmarks every L2 holds the whole array
+        // one L2: one XCD on AMD, one segment on NVIDIA
         const size_t oneL2SizeBytes = util::getKnownSize(result, VALIDITY_THRESHOLD, "memory", "l2", "size").value_or(deviceProperties.l2CacheSize);
         
         auto l2LineSizeValue = util::getNumeric<size_t>(result, "memory", "l2", "lineSize", "value");
