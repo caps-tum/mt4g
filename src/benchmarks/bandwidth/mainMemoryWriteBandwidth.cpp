@@ -76,7 +76,7 @@ namespace benchmark {
         // working set larger than the last level cache. Re-writing a bounded array
         // (the cache-benchmark MIN_REPS/MAX_REPS model) is absorbed by L2 and grossly
         // over-reports bandwidth, so main memory uses one pass over a ~1 GiB set.
-        size_t arraySizeBytes = util::min(mainMemorySizeBytes / SIZE_DOWN, static_cast<size_t>(1) * 1024 * 1024 * 1024);
+        size_t arraySizeBytes = util::min(mainMemorySizeBytes / SIZE_DOWN, 1 * GiB);
 
         CacheBandwidthResult result(arraySizeBytes, 0);
         initMultiBlockGrid(result, 1, 1); // single streaming pass (see note above)
