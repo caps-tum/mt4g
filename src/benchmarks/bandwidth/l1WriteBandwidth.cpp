@@ -9,8 +9,6 @@
 #include <algorithm>
 #include <cctype>
 #include <limits>
-#include <cmath>
-#include <tuple>
 
 static constexpr auto WARMUP_REPS = 128;
 
@@ -136,11 +134,13 @@ namespace benchmark
             result.bandwidthGridGiBs.push_back(bandwidthResults);
         }
 
-        // Run the best configuration once more, for about FINAL_RUN_SECONDS, and report this run
+        // Run the best configuration again for about FINAL_RUN_SECONDS and report that run
         if (result.time > 0.0)
         {
             result.numReps *= static_cast<size_t>(std::ceil(FINAL_RUN_SECONDS / result.time));
-            std::tie(result.time, result.measuredBandwidth) = l1WriteBandwidthLauncher(arraySizeBytes, result.numThreads, result.numReps, stream);
+            auto [timeS, bandwidth] = l1WriteBandwidthLauncher(arraySizeBytes, result.numThreads, result.numReps, stream);
+            result.time = timeS;
+            result.measuredBandwidth = bandwidth;
         }
 
         util::hipCheck(hipStreamDestroy(stream));

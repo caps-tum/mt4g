@@ -1,5 +1,4 @@
 #include "benchmarks/benchmark.hpp"
-#include "benchmarks/bandwidth/common/bandwidthSweep.hpp"
 #include "utils/util.hpp"
 #include "const/constArray16384.hpp"
 
@@ -7,8 +6,6 @@
 #include <cstdlib>
 #include <string>
 #include <algorithm>
-#include <cmath>
-#include <tuple>
 
 static constexpr auto WARMUP_REPS = 8;
 
@@ -211,11 +208,14 @@ namespace benchmark
                 result.bandwidthGridGiBs.push_back(bandwidthResults);
             }
 
-            // Run the best configuration once more, for about FINAL_RUN_SECONDS, and report this run
+            // Run the best configuration again for about FINAL_RUN_SECONDS and report that run
             if (result.time > 0.0)
             {
                 result.numReps *= static_cast<size_t>(std::ceil(FINAL_RUN_SECONDS / result.time));
-                std::tie(result.cycles, result.time, result.measuredBandwidth) = constantL1ReadBandwidthLauncher(arraySizeBytes, result.numThreads, result.numReps);
+                auto [cycles, timeS, bandwidth] = constantL1ReadBandwidthLauncher(arraySizeBytes, result.numThreads, result.numReps);
+                result.cycles = cycles;
+                result.time = timeS;
+                result.measuredBandwidth = bandwidth;
             }
 
             return result;

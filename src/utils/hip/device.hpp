@@ -175,6 +175,21 @@ namespace util {
     }
 
     /**
+     * @brief Number of L2 caches present on the device.
+     */
+    inline std::optional<size_t> getL2Amount() {
+        static std::optional<size_t> v = [](){
+    #ifdef __HIP_PLATFORM_NVIDIA__
+            return std::nullopt;
+    #endif
+    #ifdef __HIP_PLATFORM_AMD__
+            return getKfdCacheAmountForLevel(2);
+    #endif
+        }();
+        return v;
+    }
+
+    /**
      * @brief Number of L3 caches present on the device.
      */
     inline std::optional<size_t> getL3Amount() {

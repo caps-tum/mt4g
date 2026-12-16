@@ -8,8 +8,6 @@
 #include <algorithm>
 #include <stdexcept>
 #include <string>
-#include <cmath>
-#include <tuple>
 
 static constexpr auto SIZE = 32 * KiB;
 static constexpr auto NUM_ELEMENTS = SIZE / 16;
@@ -164,11 +162,13 @@ namespace benchmark
             result.bandwidthGridGiBs.push_back(bandwidthResults);
         }
 
-        // Run the best configuration once more, for about FINAL_RUN_SECONDS, and report this run
+        // Run the best configuration again for about FINAL_RUN_SECONDS and report that run
         if (result.time > 0.0)
         {
             result.numReps *= static_cast<size_t>(std::ceil(FINAL_RUN_SECONDS / result.time));
-            std::tie(result.time, result.measuredBandwidth) = sharedReadBandwidthStaticLauncher(result.numThreads, result.loadsPerBatch, result.numReps);
+            auto [timeS, bandwidth] = sharedReadBandwidthStaticLauncher(result.numThreads, result.loadsPerBatch, result.numReps);
+            result.time = timeS;
+            result.measuredBandwidth = bandwidth;
         }
 
         return result;

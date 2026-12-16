@@ -106,14 +106,12 @@ __device__ __forceinline__ uint32_t nvidiaSharedLoadBatch(uint64_t address)
 #endif
 
 
-// Multiple blocks: the whole grid moves through the array side by side. Each thread starts at its own element and then always moves on by the
-// same step, wrapping around at the end of the array. All accesses are one endless sequence, not separate passes, so a batch can continue
-// across the end of the array, and the next address costs one addition and one comparison. (A new start address per pass needs a modulo, and
-// batches end with the pass. With many CUs and a small L2, a thread has only about one load per pass, so batches would never fill.)
+// Multiple blocks: load k of a batch reads a[k], the k-th next element of this thread (see gridRead).
+// (With the single-block layout, neighbouring threads would load the same lines within a batch, from a closer cache.)
 // BypassL1 reads past L1 for the L2 benchmark: GLC bit on AMD, ld.global.cg on NVIDIA.
 #ifdef __HIP_PLATFORM_AMD__
 template <uint32_t LoadsPerBatch, bool BypassL1>
-__device__ __forceinline__ void amdGridLoadBatch(const uint32v4 *const (&a)[LoadsPerBatch])
+__device__ __forceinline__ void amdGridLoadBatch(const uint32v4 **a)
 {
     if constexpr (BypassL1) { AMD_GRID_BATCH(LoadsPerBatch, GLC, a) }
     else                    { AMD_GRID_BATCH(LoadsPerBatch, "", a) }
@@ -123,7 +121,7 @@ __device__ __forceinline__ void amdGridLoadBatch(const uint32v4 *const (&a)[Load
 #ifdef __HIP_PLATFORM_NVIDIA__
 // All four words are used, otherwise the compiler narrows the loads
 template <uint32_t LoadsPerBatch, bool BypassL1>
-__device__ __forceinline__ uint32_t nvidiaGridLoadBatch(const uint32v4 *const (&a)[LoadsPerBatch])
+__device__ __forceinline__ uint32_t nvidiaGridLoadBatch(const uint32v4 **a)
 {
     uint32_t dummy = 0;
 
@@ -147,61 +145,27 @@ __device__ __forceinline__ uint32_t nvidiaGridLoadBatch(const uint32v4 *const (&
 }
 #endif
 
-// Position of a thread in the grid sequence; n (elements in the array) must be at most 2^31 (checkArrayFitsGridPosition)
-struct GridPosition
-{
-    uint32_t i, step, n;
-
-    __device__ __forceinline__ GridPosition(uint32_t thread, uint32_t step, size_t n) : i(thread % static_cast<uint32_t>(n)), step(step % static_cast<uint32_t>(n)), n(static_cast<uint32_t>(n)) {}
-
-    // Returns the current element and moves on by the step
-    __device__ __forceinline__ uint32_t next()
-    {
-        const uint32_t current = i;
-        i += step;
-        if (i >= n) { i -= n; }
-        return current;
-    }
-};
-
-// Step for the L3 benchmarks: every warp/wave has its own. Counted in lines of 1 KiB (64 threads * 16 bytes), wave w of N waves accesses
-//
-//     line(w, i) = (i * (N + 2*w) + w) % num_lines        in iteration i
-//
-// L3 can only be reached through L2, and none of the cache flags tested on MI300A (sc0, sc1, nt) changed that. So the access order has to
-// make sure that a line has left L2 before it is accessed again.
-//
-// Why the common step N of the other benchmarks does not work here, line(w, i) = (i * N + w) % num_lines:
-// Some wave v accesses in iteration i + k the line that w accesses in iteration i. As both move on by the same N, this holds for EVERY i:
-// v follows w for the whole run. The waves are not synchronized. Once v is about k iterations ahead of w, both access the same lines at about
-// the same time, and L2 serves the second access, again and again. Constants (i*N + b + c) or factors (i*N + c*b) only change which wave is
-// followed. On MI300A, up to 50 % of the reads hit L2, and the sweep reports the configuration with the most hits as the L3 bandwidth.
-//
-// Why the own step works:
-// - The steps of two waves differ by 2*(v - w) lines. If they access the same line once, their next lines are 2*(v - w) apart: waves meet, but
-//   never follow each other, no matter how far they drift apart. A line is in L2 only by chance, with a probability of about
-//   L2 size / array size (MI300A: 4 MiB / 64 MiB = 6 %, confirmed with hardware counters for all blocks x threads x loads per batch).
-// - "| 1" makes the step odd, and num_lines is a power of two (see powerOfTwoArraySize). They have no common divisor, so a wave accesses
-//   every line of the array before it repeats one.
-// - In one iteration, neighbouring waves are 2*i + 1 lines apart. This is odd as well, so up to num_lines waves access different lines.
-__device__ __forceinline__ uint32_t ownStep(uint32_t thread, uint32_t gridThreads)
-{
-    constexpr uint32_t LINE = 64; // elements
-    return ((gridThreads / LINE + 2 * (thread / LINE)) | 1u) * LINE;
-}
-
-// This thread's share of the reads: batches of N loads
+// Reads `accesses` elements with this thread's share of the grid-stride loop: batches of N loads, then single loads for the rest.
+// After the end of the array, i continues at its beginning, so batches continue into the next rep instead of ending with each pass.
+// step is the grid stride; in the L3 benchmarks every wave has its own step (see ownStep).
 template <uint32_t LoadsPerBatch, bool BypassL1>
-__device__ __forceinline__ uint32_t gridRead(const uint32v4 *src, GridPosition position, size_t accesses)
+__device__ __forceinline__ uint32_t gridRead(const uint32v4 *src, size_t first, size_t n, size_t step, size_t accesses)
 {
     uint32_t dummy = 0;
+    size_t i = first;
+    size_t done = 0;
 
-    for (size_t done = 0; done < accesses; done += LoadsPerBatch)
+    for (; done + LoadsPerBatch <= accesses; done += LoadsPerBatch)
     {
         const uint32v4 *a[LoadsPerBatch];
 
         #pragma unroll
-        for (uint32_t k = 0; k < LoadsPerBatch; ++k) { a[k] = src + position.next(); }
+        for (uint32_t k = 0; k < LoadsPerBatch; ++k)
+        {
+            a[k] = src + i;
+            i += step;
+            if (i >= n) { i -= n; }
+        }
 
         #ifdef __HIP_PLATFORM_AMD__
         amdGridLoadBatch<LoadsPerBatch, BypassL1>(a);
@@ -212,24 +176,29 @@ __device__ __forceinline__ uint32_t gridRead(const uint32v4 *src, GridPosition p
         #endif
     }
 
-    return dummy;
-}
-
-// This thread's share of the writes. WriteThrough only has an effect on NVIDIA (st.global.wt, used for main memory).
-template <bool WriteThrough>
-__device__ __forceinline__ void gridWrite(uint32v4 *dst, GridPosition position, size_t accesses, const uint32v4 &data)
-{
-    for (size_t done = 0; done < accesses; ++done)
+    for (; done < accesses; ++done)
     {
-        uint32v4 *address = dst + position.next();
+        const uint32v4 *a[1] = {src + i};
+        i += step;
+        if (i >= n) { i -= n; }
 
         #ifdef __HIP_PLATFORM_AMD__
-        __asm__ volatile ("flat_store_dwordx4 %0, %1\n\t" : : "v"(address), "v"(data) : "memory");
+        amdGridLoadBatch<1, BypassL1>(a);
         #endif
 
         #ifdef __HIP_PLATFORM_NVIDIA__
-        if constexpr (WriteThrough) { __asm__ volatile ("st.global.wt.v4.u32 [%0], {%1,%2,%3,%4};\n\t" : : "l"(address), "r"(data.x), "r"(data.y), "r"(data.z), "r"(data.w) : "memory"); }
-        else                        { __asm__ volatile ("st.global.v4.u32 [%0], {%1,%2,%3,%4};\n\t" : : "l"(address), "r"(data.x), "r"(data.y), "r"(data.z), "r"(data.w) : "memory"); }
+        dummy ^= nvidiaGridLoadBatch<1, BypassL1>(a);
         #endif
     }
+
+    return dummy;
+}
+
+// L3 benchmarks: every wave gets its own step. With the same step for all waves, a wave that reaches the elements of another
+// wave follows it for the whole run, and L2 serves its reads (up to 50 % of the reads on MI300A). In lines of one wave (64 elements),
+// wave w of N waves reads line (i * (N + 2 * w) + w) % numLines in iteration i. Two waves that meet are 2 * (v - w) lines apart in
+// the next iteration, so they never follow each other. The step is odd and numLines a power of two, so a wave reads every line.
+__device__ __forceinline__ size_t ownStep(size_t thread, size_t gridStride)
+{
+    return ((gridStride / 64 + 2 * (thread / 64)) | 1) * 64;
 }

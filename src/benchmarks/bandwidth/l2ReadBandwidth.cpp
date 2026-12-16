@@ -12,8 +12,6 @@
 #include <limits>
 #include <stdexcept>
 #include <string>
-#include <cmath>
-#include <tuple>
 
 static constexpr auto WARMUP_REPS = 512;
 
@@ -24,9 +22,16 @@ __global__ void l2ReadBandwidthKernel(uint32_t* __restrict__ dst, const uint32v4
 {
     CHECK_LOADS_PER_BATCH(LoadsPerBatch, MAX_LOADS_PER_BATCH_MULTIPLE_BLOCKS);
 
-    const GridPosition position(blockIdx.x * blockDim.x + threadIdx.x, gridDim.x * blockDim.x, n);
+    // read once, on AMD the "memory" clobber of the asm would reload them in every iteration
+    const size_t blockStride = blockDim.x;
+    const size_t gridStride = static_cast<size_t>(gridDim.x) * blockStride;
+    const size_t first = blockIdx.x * blockStride + threadIdx.x;
 
-    dst[threadIdx.x] = gridRead<LoadsPerBatch, true>(src, position, accesses); // prevent dead code elimination
+    uint32_t dummy = 0;
+
+    dummy ^= gridRead<LoadsPerBatch, true>(src, first, n, gridStride, accesses);
+
+    dst[threadIdx.x] = dummy; // prevent dead code elimination
 }
 
 
@@ -47,19 +52,18 @@ static auto l2ReadBandwidthKernelFor(uint32_t loadsPerBatch)
 
 static std::tuple<double, double> l2ReadBandwidthLauncher(size_t arraySizeBytes, uint32_t numBlocks, uint32_t numThreads, uint32_t loadsPerBatch, size_t reps) 
 { 
-    const size_t numElements = arraySizeBytes / sizeof(uint32v4);
-    checkArrayFitsGridPosition(numElements);
-    const size_t warmupAccesses = accessesPerThread(numElements, WARMUP_REPS, numBlocks, numThreads, loadsPerBatch);
-    const size_t accesses = accessesPerThread(numElements, reps, numBlocks, numThreads, loadsPerBatch);
-
     // Initialize device Arrays
     // sizeof(uint32v4) = 16 bytes -> allows us to load 4 integers with one instruction -> probability 
     // of the bandwidth being limited by the memory bandwidth rather than compute is considerably higher
-    uint32v4 *d_srcArr = util::allocateGPUMemory<uint32v4>(numElements);
+    uint32v4 *d_srcArr = util::allocateGPUMemory<uint32v4>(arraySizeBytes / sizeof(uint32v4));
     uint32_t *d_dstArr = util::allocateGPUMemory<uint32_t>(numThreads);
 
+    // loads per thread, so that the whole grid reads the array about reps times
+    const size_t warmupAccesses = arraySizeBytes / sizeof(uint32v4) * WARMUP_REPS / (numBlocks * numThreads);
+    const size_t accesses = arraySizeBytes / sizeof(uint32v4) * reps / (numBlocks * numThreads);
+
     // warm up L2
-    l2ReadBandwidthKernelFor(loadsPerBatch)<<<numBlocks, numThreads>>>(d_dstArr, d_srcArr, numElements, warmupAccesses);
+    l2ReadBandwidthKernelFor(loadsPerBatch)<<<numBlocks, numThreads>>>(d_dstArr, d_srcArr, arraySizeBytes / sizeof(uint32v4), warmupAccesses);
     util::hipCheck(hipGetLastError());
     
     // Use events to measure timings
@@ -68,7 +72,7 @@ static std::tuple<double, double> l2ReadBandwidthLauncher(size_t arraySizeBytes,
 
     util::hipCheck(hipDeviceSynchronize());
     util::hipCheck(hipEventRecord(start));
-    l2ReadBandwidthKernelFor(loadsPerBatch)<<<numBlocks, numThreads>>>(d_dstArr, d_srcArr, numElements, accesses);
+    l2ReadBandwidthKernelFor(loadsPerBatch)<<<numBlocks, numThreads>>>(d_dstArr, d_srcArr, arraySizeBytes / sizeof(uint32v4), accesses);
     util::hipCheck(hipGetLastError());
     util::hipCheck(hipEventRecord(end));
     util::hipCheck(hipDeviceSynchronize());
@@ -81,7 +85,7 @@ static std::tuple<double, double> l2ReadBandwidthLauncher(size_t arraySizeBytes,
     util::hipCheck(hipFree(d_srcArr));
     util::hipCheck(hipFree(d_dstArr));
 
-    const double dataGiB = gridDataGiB(numBlocks, numThreads, accesses);
+    double dataGiB = (double) numBlocks * numThreads * accesses * sizeof(uint32v4) / (1 * GiB); // Convert to GiB
     double timeS = elapsedMs / MS_PER_SECOND;
     
     return {timeS, dataGiB / timeS};
@@ -92,7 +96,7 @@ namespace benchmark {
     {
         util::hipDeviceReset();
 
-        const size_t arraySizeBytes = alignedArraySize(l2SizeBytes * 0.8); // 80% of one L2, L1 is bypassed
+        const size_t arraySizeBytes = static_cast<size_t>(l2SizeBytes * 0.8) / KiB * KiB; // 80% L2 size, L1 is bypassed; whole KiB, so that a wave (1 KiB) stays aligned after the end of the array
 
         CacheBandwidthResult result(arraySizeBytes, 0);
         initMultiBlockGrid(result, MIN_REPS, MAX_REPS);
@@ -115,7 +119,8 @@ namespace benchmark {
             {
                 const uint32_t numThreads = result.threadsTested[ti];
 
-                if (!gridFitsArray(numBlocks, numThreads, arraySizeBytes)) { continue; }
+                // with more threads than elements, several threads would read the same elements at the same time
+                if (static_cast<size_t>(numBlocks) * numThreads > arraySizeBytes / sizeof(uint32v4)) { continue; }
 
                 double bestThisThread = 0.0;
 
@@ -127,8 +132,6 @@ namespace benchmark {
 
                     for (uint32_t loadsPerBatch = 1; loadsPerBatch <= MAX_LOADS_PER_BATCH_MULTIPLE_BLOCKS; loadsPerBatch *= 2)
                     {
-                        if (!batchFits(arraySizeBytes / sizeof(uint32v4), reps, numBlocks, numThreads, loadsPerBatch)) { break; }
-
                         auto [timeS, bandwidth] = l2ReadBandwidthLauncher(arraySizeBytes, numBlocks, numThreads, loadsPerBatch, reps);
 
                         bestThisCell = std::max(bestThisCell, bandwidth);
@@ -161,11 +164,13 @@ namespace benchmark {
             }
         }
 
-        // Run the best configuration once more, for about FINAL_RUN_SECONDS, and report this run
+        // Run the best configuration again for about FINAL_RUN_SECONDS and report that run
         if (result.time > 0.0)
         {
             result.numReps *= static_cast<size_t>(std::ceil(FINAL_RUN_SECONDS / result.time));
-            std::tie(result.time, result.measuredBandwidth) = l2ReadBandwidthLauncher(arraySizeBytes, result.numBlocks, result.numThreads, result.loadsPerBatch, result.numReps);
+            auto [timeS, bandwidth] = l2ReadBandwidthLauncher(arraySizeBytes, result.numBlocks, result.numThreads, result.loadsPerBatch, result.numReps);
+            result.time = timeS;
+            result.measuredBandwidth = bandwidth;
         }
 
         return result;
