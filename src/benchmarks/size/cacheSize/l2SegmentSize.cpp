@@ -5,6 +5,8 @@ static constexpr auto MIN_EXPECTED_SIZE = 1 * MiB;// 1 * MiB
 static constexpr auto MAX_EXPECTED_SIZE = 1024 * MiB;// 64 * MiB
 [[maybe_unused]] static constexpr auto ROUNDS = 12;// Rounds
 static constexpr auto MEASURE_SIZE = 2048;// Loads
+static constexpr auto SCAN_STEPS = 512;// Launches in the scanned window
+static constexpr auto MEDIAN_WINDOW = 31;// Launches per sliding median
 
 __global__ void l2SegmentSizeKernel(uint32_t *pChaseArray, uint32_t *timingResults, size_t steps) {
     if (blockIdx.x != 0 || threadIdx.x != 0) return;
@@ -120,12 +122,43 @@ std::vector<uint32_t> l2SegmentSizeLauncher(size_t arraySizeBytes, size_t stride
     return timingResultBuffer;
 }
 
+// The doubling interval in which the latency rose (1.0: not narrowed further), widened by half on both sides.
+// Near the segment size, a single launch from one SM may or may not fit into the segment, so narrowing the window with single launches can miss the rise.
+static std::tuple<size_t, size_t> segmentScanWindow(size_t strideBytes) {
+    auto [beginBytes, endBytes] = util::findCacheMissRegion(l2SegmentSizeLauncher, MIN_EXPECTED_SIZE, MAX_EXPECTED_SIZE, strideBytes, 1.0);
+    beginBytes = util::max(beginBytes / 2, MIN_EXPECTED_SIZE);
+    endBytes = util::min(endBytes + endBytes / 2, MAX_EXPECTED_SIZE);
+    return util::adjustKiBBoundaries(beginBytes, endBytes, MIN_EXPECTED_SIZE, MAX_EXPECTED_SIZE);
+}
+
+// Replaces each launch by the median of its MEDIAN_WINDOW neighbours (by RMS from the global minimum).
+// Where single launches may or may not fit into the segment, this gives one step where most of them stop fitting.
+static std::map<size_t, std::vector<uint32_t>> slidingMedian(const std::map<size_t, std::vector<uint32_t>>& timings) {
+    auto reduce = util::getMagicReductionFunction(timings);
+    std::vector<size_t> sizes;
+    std::vector<double> rms;
+    for (const auto& [size, values] : timings) {
+        sizes.push_back(size);
+        rms.push_back(reduce(values));
+    }
+
+    std::map<size_t, std::vector<uint32_t>> filtered;
+    for (size_t i = 0; i < sizes.size(); ++i) {
+        const size_t first = i > MEDIAN_WINDOW / 2 ? i - MEDIAN_WINDOW / 2 : 0;
+        const size_t last = util::min(i + MEDIAN_WINDOW / 2, sizes.size() - 1);
+        std::vector<std::pair<double, size_t>> neighbours;
+        for (size_t j = first; j <= last; ++j) {
+            neighbours.push_back({rms[j], sizes[j]});
+        }
+        std::sort(neighbours.begin(), neighbours.end());
+        filtered[sizes[i]] = timings.at(neighbours[neighbours.size() / 2].second);
+    }
+    return filtered;
+}
+
 namespace benchmark {
     CacheSizeResult measureL2SegmentSize(size_t l2FullSize, size_t l2FetchGranularityBytes) {
-        auto [beginBytes, endBytes] = util::findCacheMissRegion(l2SegmentSizeLauncher, MIN_EXPECTED_SIZE, MAX_EXPECTED_SIZE, l2FetchGranularityBytes, CACHE_MISS_REGION_RELATIVE_DIFFERENCE/8);
-        
-        // Adjust initial search range to multiples of CACHE_SIZE_BENCH_RESOLUTION and expand when possible
-        std::tie(beginBytes, endBytes) = util::adjustKiBBoundaries(beginBytes, endBytes, MIN_EXPECTED_SIZE, MAX_EXPECTED_SIZE);
+        auto [beginBytes, endBytes] = segmentScanWindow(l2FetchGranularityBytes);
 
         std::cout << "[L2 Segment Size] Trying Boundaries: " << beginBytes << " - " << endBytes << std::endl;
 
@@ -138,15 +171,15 @@ namespace benchmark {
 
         do {
             // Heuristic: Cache wont get faster with increasing array size, only slower. Thus, you can detect disturbances by checking if the measured timings decreased (significantly) after spiking
-            timings = util::runBenchmarkRange(l2SegmentSizeLauncher, beginBytes, endBytes, l2FetchGranularityBytes, CACHE_SIZE_BENCH_RESOLUTION * 16, "L2 Segment Size");
+            const size_t scanStepBytes = util::max((endBytes - beginBytes) / SCAN_STEPS / CACHE_SIZE_BENCH_RESOLUTION * CACHE_SIZE_BENCH_RESOLUTION, CACHE_SIZE_BENCH_RESOLUTION);
+            timings = util::runBenchmarkRange(l2SegmentSizeLauncher, beginBytes, endBytes, l2FetchGranularityBytes, scanStepBytes, "L2 Segment Size");
 
             flukeDetected = util::hasFlukeOccured(timings); // Cache answer times must not decrease again with increasing size, hopefully false most of the time
             if (flukeDetected) {
                 ++flukeCounter;
                 if (flukeCounter >= 5) {
                     if (!boundariesRefreshed) {
-                        std::tie(beginBytes, endBytes) = util::findCacheMissRegion(l2SegmentSizeLauncher, MIN_EXPECTED_SIZE, MAX_EXPECTED_SIZE, l2FetchGranularityBytes, CACHE_MISS_REGION_RELATIVE_DIFFERENCE/8);
-                        std::tie(beginBytes, endBytes) = util::adjustKiBBoundaries(beginBytes, endBytes, MIN_EXPECTED_SIZE, MAX_EXPECTED_SIZE);
+                        std::tie(beginBytes, endBytes) = segmentScanWindow(l2FetchGranularityBytes);
                         flukeCounter = 0;
                         boundariesRefreshed = true;
                         timings.clear();
@@ -171,7 +204,7 @@ namespace benchmark {
         } while(flukeDetected);
 
 
-        auto [changePoint, confidence] = util::detectCacheSizeChangePoint(timings);
+        auto [changePoint, confidence] = util::detectCacheSizeChangePoint(slidingMedian(timings));
         if (aborted) {
             confidence = 0;
         }
