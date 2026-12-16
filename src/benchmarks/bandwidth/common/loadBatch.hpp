@@ -148,11 +148,12 @@ __device__ __forceinline__ uint32_t nvidiaGridLoadBatch(const uint32v4 **a)
 // Reads `accesses` elements with this thread's share of the grid-stride loop: batches of N loads, then single loads for the rest.
 // After the end of the array, i continues at its beginning, so batches continue into the next rep instead of ending with each pass.
 // step is the grid stride; in the L3 benchmarks every wave has its own step (see ownStep).
+// 32-bit indices: with size_t, the wrap-around made L2 read 12 % slower on MI210
 template <uint32_t LoadsPerBatch, bool BypassL1>
-__device__ __forceinline__ uint32_t gridRead(const uint32v4 *src, size_t first, size_t n, size_t step, size_t accesses)
+__device__ __forceinline__ uint32_t gridRead(const uint32v4 *src, uint32_t first, uint32_t n, uint32_t step, size_t accesses)
 {
     uint32_t dummy = 0;
-    size_t i = first;
+    uint32_t i = first;
     size_t done = 0;
 
     for (; done + LoadsPerBatch <= accesses; done += LoadsPerBatch)
