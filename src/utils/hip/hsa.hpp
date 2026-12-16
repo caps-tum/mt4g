@@ -89,16 +89,29 @@ static inline uint32_t queryCacheLevelBytes(hsa_agent_t agent, uint32_t level) {
     return ctx[1];
 }
 
+// KFD topology node of a GPU agent, found by its gpu_id. HSA_AMD_AGENT_INFO_DRIVER_NODE_ID can not be used: when a job may only
+// use some of the GPUs (e.g. with Slurm), it counts only those, so it can be the node of another GPU (whose files are not readable).
+inline std::optional<uint32_t> getKfdNode(hsa_agent_t agent) {
+    uint32_t gpuId = 0;
+    if (hsa_agent_get_info(agent, (hsa_agent_info_t)HSA_AMD_AGENT_INFO_DRIVER_UID, &gpuId) != HSA_STATUS_SUCCESS)
+        return std::nullopt;
+    std::error_code ec;
+    for (uint32_t node = 0; std::filesystem::exists("/sys/class/kfd/kfd/topology/nodes/" + std::to_string(node), ec); ++node) {
+        std::ifstream file("/sys/class/kfd/kfd/topology/nodes/" + std::to_string(node) + "/gpu_id");
+        uint32_t id = 0;
+        if (file >> id && id == gpuId) return node;
+    }
+    return std::nullopt;
+}
+
 inline std::optional<size_t> getKfdCachelineBytesForLevel(uint32_t level) {
     if (level < 1 || level > 4) return std::nullopt;
     hsa_agent_t agent = getCurrentHsaAgent();
     if (!agent.handle) return std::nullopt;
-    uint32_t node = 0;
-    if (hsa_agent_get_info(agent,
-          (hsa_agent_info_t)HSA_AMD_AGENT_INFO_DRIVER_NODE_ID, &node) != HSA_STATUS_SUCCESS)
-        return std::nullopt;
+    const std::optional<uint32_t> node = getKfdNode(agent);
+    if (!node.has_value()) return std::nullopt;
     namespace fs = std::filesystem;
-    const std::string base = "/sys/class/kfd/kfd/topology/nodes/" + std::to_string(node) + "/caches";
+    const std::string base = "/sys/class/kfd/kfd/topology/nodes/" + std::to_string(node.value()) + "/caches";
     std::error_code ec;
     if (!fs::exists(base, ec)) return std::nullopt;
     size_t best = 0;
@@ -130,12 +143,10 @@ inline std::optional<size_t> getKfdCacheAmountForLevel(uint32_t level) {
     if (level < 1 || level > 4) return std::nullopt;
     hsa_agent_t agent = getCurrentHsaAgent();
     if (!agent.handle) return std::nullopt;
-    uint32_t node = 0;
-    if (hsa_agent_get_info(agent,
-          (hsa_agent_info_t)HSA_AMD_AGENT_INFO_DRIVER_NODE_ID, &node) != HSA_STATUS_SUCCESS)
-        return std::nullopt;
+    const std::optional<uint32_t> node = getKfdNode(agent);
+    if (!node.has_value()) return std::nullopt;
     namespace fs = std::filesystem;
-    const std::string base = "/sys/class/kfd/kfd/topology/nodes/" + std::to_string(node) + "/caches";
+    const std::string base = "/sys/class/kfd/kfd/topology/nodes/" + std::to_string(node.value()) + "/caches";
     std::error_code ec;
     if (!fs::exists(base, ec)) return std::nullopt;
     size_t count = 0;
@@ -166,11 +177,10 @@ inline std::optional<uint32_t> getNumXccFromKfd() {
     hsa_agent_t agent = getCurrentHsaAgent();
     if (!agent.handle) return std::nullopt;
     if (hsa_init() != HSA_STATUS_SUCCESS) return std::nullopt;
-    uint32_t node = 0;
-    const hsa_status_t status = hsa_agent_get_info(agent, static_cast<hsa_agent_info_t>(HSA_AMD_AGENT_INFO_DRIVER_NODE_ID), &node);
+    const std::optional<uint32_t> node = getKfdNode(agent);
     hsa_shut_down();
-    if (status != HSA_STATUS_SUCCESS) return std::nullopt;
-    std::ifstream properties("/sys/class/kfd/kfd/topology/nodes/" + std::to_string(node) + "/properties");
+    if (!node.has_value()) return std::nullopt;
+    std::ifstream properties("/sys/class/kfd/kfd/topology/nodes/" + std::to_string(node.value()) + "/properties");
     std::string key;
     uint64_t value = 0;
     while (properties >> key >> value) {
