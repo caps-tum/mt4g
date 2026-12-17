@@ -327,23 +327,11 @@ int main(int argc, char* argv[]) {
         if (l1Size.confidence > VALIDITY_THRESHOLD) {
             
             std::cout << "[L1] Read Bandwidth per CU / MultiProcessor" << std::endl;
-            CacheBandwidthResult l1ReadBandwidth;
-            if (util::isAMD()) 
-            {
-                l1ReadBandwidth = timed("amd_l1ReadBandwidth", [&] { return benchmark::amd::measureL1ReadBandwidthSweep(l1Size.size / 2); });
-            } else {
-                l1ReadBandwidth = timed("l1ReadBandwidth", [&] { return benchmark::measureL1ReadBandwidthSweep(l1Size.size / 2); });
-            }
+            CacheBandwidthResult l1ReadBandwidth = timed("l1ReadBandwidth", [&] { return benchmark::measureL1ReadBandwidthSweep(l1Size.size / 2); });
             result["memory"]["l1"]["readBandwidthPerCU"] = l1ReadBandwidth;
 
             std::cout << "[L1] Write Bandwidth per CU / MultiProcessor" << std::endl;
-            CacheBandwidthResult l1WriteBandwidth;
-            if (util::isAMD())
-            {
-                l1WriteBandwidth = timed("amd_l1WriteBandwidth", [&] { return benchmark::amd::measureL1WriteBandwidthSweep(l1Size.size / 2); });
-            } else {
-                l1WriteBandwidth = timed("l1WriteBandwidth", [&] { return benchmark::measureL1WriteBandwidthSweep(l1Size.size / 2); });
-            }
+            CacheBandwidthResult l1WriteBandwidth = timed("l1WriteBandwidth", [&] { return benchmark::measureL1WriteBandwidthSweep(l1Size.size / 2); });
             result["memory"]["l1"]["writeBandwidthPerCU"] = l1WriteBandwidth;
 
             if (opts.rawData || opts.graphs)
@@ -385,10 +373,13 @@ int main(int argc, char* argv[]) {
         } else {
             std::cout << "[L2] Segment Size" << std::endl;
             CacheSizeResult l2SegmentSize = timed("l2SegmentSize", [&] { return benchmark::measureL2SegmentSize(deviceProperties.l2CacheSize, l2FetchGranularity.confidence > VALIDITY_THRESHOLD ? l2FetchGranularity.size : MIN_EXPECTED_LINE_SIZE); });
-            result["memory"]["l2"]["segmentSize"] = l2SegmentSize;
             if (l2SegmentSize.confidence > VALIDITY_THRESHOLD) {
-                // the segment size divides the full L2 size (see measureL2SegmentSize)
+                // l2.size is one segment, like one L2 per XCD on AMD; the segment size divides the full L2 size (see measureL2SegmentSize)
+                result["memory"]["l2"]["size"] = l2SegmentSize;
                 result["memory"]["l2"]["amount"] = deviceProperties.l2CacheSize / l2SegmentSize.size;
+            } else {
+                // l2.size stays the full L2 from the driver
+                result["memory"]["l2"]["amount"] = 1;
             }
             if (opts.graphs) {
                 util::exportChartMinMaxAvgRed(l2SegmentSize.timings, fancyName + " - L2 Segment Size", {l2SegmentSize.size}, "Bytes", "Cycles", graphDir.string());
@@ -398,12 +389,14 @@ int main(int argc, char* argv[]) {
             }
         }
 
+        // one L2: one XCD on AMD, one segment on NVIDIA
+        const size_t oneL2SizeBytes = util::getKnownSize(result, VALIDITY_THRESHOLD, "memory", "l2", "size").value_or(deviceProperties.l2CacheSize);
         
         auto l2LineSizeValue = util::getNumeric<size_t>(result, "memory", "l2", "lineSize", "value");
         if (!l2LineSizeValue.has_value()) {
             if (l2FetchGranularity.confidence > VALIDITY_THRESHOLD) {
                 std::cout << "[L2] Line Size" << std::endl;
-                CacheLineSizeResult l2LineSize = timed("l2LineSize", [&] { return benchmark::measureL2LineSize(deviceProperties.l2CacheSize, l2FetchGranularity.size); }); // Unreliable on AMD because L2 Size Benchmarks are complicated
+                CacheLineSizeResult l2LineSize = timed("l2LineSize", [&] { return benchmark::measureL2LineSize(oneL2SizeBytes, l2FetchGranularity.size); }); // Unreliable on AMD because L2 Size Benchmarks are complicated
                 result["memory"]["l2"]["lineSize"] = l2LineSize;
                 if (opts.graphs) {
                     util::exportChartsReduced(l2LineSize.timings, util::average<uint32_t>, fancyName + " - L2 Line Size", {}, "Bytes", "Cycles", graphDir.string());
@@ -420,7 +413,7 @@ int main(int argc, char* argv[]) {
         }
         if (l2LineSizeValue.has_value()) {
             std::cout << "[L2] Miss Penalty" << std::endl;
-            double l2MissPenalty = timed("l2MissPenalty", [&] { return benchmark::measureL2MissPenalty(deviceProperties.l2CacheSize, l2LineSizeValue.value(), l2Latency.mean); });
+            double l2MissPenalty = timed("l2MissPenalty", [&] { return benchmark::measureL2MissPenalty(oneL2SizeBytes, l2LineSizeValue.value(), l2Latency.mean); });
             result["memory"]["l2"]["missPenalty"] = {
                 {"value", l2MissPenalty},
                 {"unit", "cycles"}
@@ -430,11 +423,11 @@ int main(int argc, char* argv[]) {
         }
 
         std::cout << "[L2] Read Bandwidth" << std::endl;
-        CacheBandwidthResult l2ReadBandwidth = timed("l2ReadBandwidth", [&] { return benchmark::measureL2ReadBandwidthSweep(deviceProperties.l2CacheSize); });
+        CacheBandwidthResult l2ReadBandwidth = timed("l2ReadBandwidth", [&] { return benchmark::measureL2ReadBandwidthSweep(oneL2SizeBytes); });
         result["memory"]["l2"]["readBandwidth"] = l2ReadBandwidth;
 
         std::cout << "[L2] Write Bandwidth" << std::endl;
-        CacheBandwidthResult l2WriteBandwidth = timed("l2WriteBandwidth", [&] { return benchmark::measureL2WriteBandwidthSweep(deviceProperties.l2CacheSize); });
+        CacheBandwidthResult l2WriteBandwidth = timed("l2WriteBandwidth", [&] { return benchmark::measureL2WriteBandwidthSweep(oneL2SizeBytes); });
         result["memory"]["l2"]["writeBandwidth"] = l2WriteBandwidth;
 
         if (opts.rawData || opts.graphs)
@@ -924,12 +917,7 @@ int main(int argc, char* argv[]) {
         if (hasL3) {
             lastLevelCacheSize = util::getKnownSize(result, VALIDITY_THRESHOLD, "memory", "l3", "size");
         } else {
-            // TODO: l2.size is per instance on AMD but the total on NVIDIA (driver value), so this gives 2x the L2 there;
-            // fix when unifying the JSON size semantics
             auto l2Size = util::getKnownSize(result, VALIDITY_THRESHOLD, "memory", "l2", "size");
-            if (!l2Size.has_value()) {
-                l2Size = util::getKnownSize(result, VALIDITY_THRESHOLD, "memory", "l2", "segmentSize");
-            }
             if (l2Size.has_value()) {
                 lastLevelCacheSize = l2Size.value() * util::getNumeric<size_t>(result, "memory", "l2", "amount").value_or(1);
             }
@@ -937,6 +925,17 @@ int main(int argc, char* argv[]) {
         CacheLatencyResult mainMemLatency = timed("mainMemoryLatency", [&] { return benchmark::measureMainMemoryLatency(opts.allocType, cacheLineSize, lastLevelCacheSize); });
         result["memory"]["main"]["latency"] = mainMemLatency;
         result["memory"]["main"]["latency"]["allocator"] = allocatorName;
+        if (mainMemLatency.clockMHz > 0) {
+            // converted with the clock measured during the benchmark, not the peak clock
+            const double cyclesPerNs = mainMemLatency.clockMHz / 1000.0;
+            result["memory"]["main"]["latency"]["clockMHz"] = mainMemLatency.clockMHz;
+            result["memory"]["main"]["latency"]["ns"] = {
+                {"mean", mainMemLatency.mean / cyclesPerNs},
+                {"p50", mainMemLatency.p50 / cyclesPerNs},
+                {"p95", mainMemLatency.p95 / cyclesPerNs},
+                {"stdev", mainMemLatency.stdev / cyclesPerNs}
+            };
+        }
         if (opts.rawData) {
             util::writeVectorToFile(mainMemLatency.timings, (graphDir / (fancyFileName + "__Main_Memory_Latency.txt")).string());
         }
