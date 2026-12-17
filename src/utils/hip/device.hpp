@@ -174,8 +174,10 @@ namespace util {
         return v;
     }
 
+    inline uint32_t getNumComputeDies();
+
     /**
-     * @brief Number of L2 caches present on the device.
+     * @brief Number of L2 caches present on the device: one per XCD (the driver lists a single L2 for all XCDs).
      */
     inline std::optional<size_t> getL2Amount() {
         static std::optional<size_t> v = [](){
@@ -183,7 +185,7 @@ namespace util {
             return std::nullopt;
     #endif
     #ifdef __HIP_PLATFORM_AMD__
-            return getKfdCacheAmountForLevel(2);
+            return getNumComputeDies();
     #endif
         }();
         return v;

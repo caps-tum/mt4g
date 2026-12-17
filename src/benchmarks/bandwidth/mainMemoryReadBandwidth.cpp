@@ -28,12 +28,13 @@ __global__ void mainMemoryReadBandwidthSweepKernel(uint32_t* __restrict__ dst, c
     const size_t blockStride = blockDim.x;
     const size_t gridStride = static_cast<size_t>(gridDim.x) * blockStride;
     const size_t first = blockIdx.x * blockStride + threadIdx.x;
+    const size_t accesses = first < n ? (n - first + gridStride - 1) / gridStride : 0; // one pass: first, first + gridStride, ... below n
 
     uint32_t dummy = 0;
 
     for (size_t j = 0; j < reps; ++j)
     {
-        dummy ^= gridReadPass<LoadsPerBatch, false>(src, first, n, gridStride);
+        dummy ^= gridRead<LoadsPerBatch, false>(src, first, n, gridStride, accesses);
     }
 
     dst[threadIdx.x] = dummy; // prevent dead code elimination
@@ -92,7 +93,7 @@ namespace benchmark {
         // working set larger than the last level cache. Re-reading a bounded array
         // (the cache-benchmark MIN_REPS/MAX_REPS model) is served from L2 and grossly
         // over-reports bandwidth, so main memory uses one pass over a ~1 GiB set.
-        size_t arraySizeBytes = util::min(mainMemorySizeBytes / SIZE_DOWN, static_cast<size_t>(1) * 1024 * 1024 * 1024);
+        size_t arraySizeBytes = util::min(mainMemorySizeBytes / SIZE_DOWN, 1 * GiB);
 
         CacheBandwidthResult result(arraySizeBytes, 0);
         initMultiBlockGrid(result, 1, 1); // single streaming pass (see note above)

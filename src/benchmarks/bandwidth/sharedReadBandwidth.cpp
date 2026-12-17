@@ -161,6 +161,15 @@ namespace benchmark
             result.bandwidthGridGiBs.push_back(bandwidthResults);
         }
 
+        // Run the best configuration again for about FINAL_RUN_SECONDS and report that run
+        if (result.time > 0.0)
+        {
+            result.numReps *= static_cast<size_t>(std::ceil(FINAL_RUN_SECONDS / result.time));
+            auto [timeS, bandwidth] = sharedReadBandwidthLauncher(arraySizeBytes, result.numThreads, result.loadsPerBatch, result.numReps);
+            result.time = timeS;
+            result.measuredBandwidth = bandwidth;
+        }
+
         return result;
     }
 }

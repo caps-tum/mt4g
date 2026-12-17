@@ -52,7 +52,7 @@ static constexpr uint32_t SHARED_BATCH_PADDING_BYTES = 4096;
     if constexpr ((N) == 64)  { asm volatile (AMD_OFFSETS_64(INSTR) WAIT : : address : "memory", __VA_ARGS__); } \
     if constexpr ((N) == 128) { asm volatile (AMD_OFFSETS_128(INSTR) WAIT : : address : "memory", __VA_ARGS__); }
 
-// Multiple blocks: load k reads from its own address src + k * stride (operand %k)
+// Multiple blocks: load k reads from its own address a[k] (operand %k)
 #define AMD_GRID_LOAD(k, CACHE) "flat_load_dwordx4 v[20:23], %" #k " " CACHE "\n\t"
 
 #define AMD_GRID_LOADS_1(CACHE)  AMD_GRID_LOAD(0, CACHE)
@@ -61,19 +61,19 @@ static constexpr uint32_t SHARED_BATCH_PADDING_BYTES = 4096;
 #define AMD_GRID_LOADS_8(CACHE)  AMD_GRID_LOADS_4(CACHE) AMD_GRID_LOAD(4, CACHE) AMD_GRID_LOAD(5, CACHE) AMD_GRID_LOAD(6, CACHE) AMD_GRID_LOAD(7, CACHE)
 #define AMD_GRID_LOADS_16(CACHE) AMD_GRID_LOADS_8(CACHE) AMD_GRID_LOAD(8, CACHE) AMD_GRID_LOAD(9, CACHE) AMD_GRID_LOAD(10, CACHE) AMD_GRID_LOAD(11, CACHE) AMD_GRID_LOAD(12, CACHE) AMD_GRID_LOAD(13, CACHE) AMD_GRID_LOAD(14, CACHE) AMD_GRID_LOAD(15, CACHE)
 
-#define AMD_GRID_ADDRESSES_1(src, stride)  "v"(src + 0 * stride)
-#define AMD_GRID_ADDRESSES_2(src, stride)  AMD_GRID_ADDRESSES_1(src, stride), "v"(src + 1 * stride)
-#define AMD_GRID_ADDRESSES_4(src, stride)  AMD_GRID_ADDRESSES_2(src, stride), "v"(src + 2 * stride), "v"(src + 3 * stride)
-#define AMD_GRID_ADDRESSES_8(src, stride)  AMD_GRID_ADDRESSES_4(src, stride), "v"(src + 4 * stride), "v"(src + 5 * stride), "v"(src + 6 * stride), "v"(src + 7 * stride)
-#define AMD_GRID_ADDRESSES_16(src, stride) AMD_GRID_ADDRESSES_8(src, stride), "v"(src + 8 * stride), "v"(src + 9 * stride), "v"(src + 10 * stride), "v"(src + 11 * stride), "v"(src + 12 * stride), "v"(src + 13 * stride), "v"(src + 14 * stride), "v"(src + 15 * stride)
+#define AMD_GRID_ADDRESSES_1(a)  "v"(a[0])
+#define AMD_GRID_ADDRESSES_2(a)  AMD_GRID_ADDRESSES_1(a), "v"(a[1])
+#define AMD_GRID_ADDRESSES_4(a)  AMD_GRID_ADDRESSES_2(a), "v"(a[2]), "v"(a[3])
+#define AMD_GRID_ADDRESSES_8(a)  AMD_GRID_ADDRESSES_4(a), "v"(a[4]), "v"(a[5]), "v"(a[6]), "v"(a[7])
+#define AMD_GRID_ADDRESSES_16(a) AMD_GRID_ADDRESSES_8(a), "v"(a[8]), "v"(a[9]), "v"(a[10]), "v"(a[11]), "v"(a[12]), "v"(a[13]), "v"(a[14]), "v"(a[15])
 
-// asm with N loads from the addresses src, src + stride, ..., then the wait; CACHE is the cache policy of the loads
-#define AMD_GRID_BATCH(N, CACHE, src, stride) \
-    if constexpr ((N) == 1)  { asm volatile (AMD_GRID_LOADS_1(CACHE) "s_waitcnt vmcnt(0)\n\t" : : AMD_GRID_ADDRESSES_1(src, stride) : "memory", "v20", "v21", "v22", "v23"); } \
-    if constexpr ((N) == 2)  { asm volatile (AMD_GRID_LOADS_2(CACHE) "s_waitcnt vmcnt(0)\n\t" : : AMD_GRID_ADDRESSES_2(src, stride) : "memory", "v20", "v21", "v22", "v23"); } \
-    if constexpr ((N) == 4)  { asm volatile (AMD_GRID_LOADS_4(CACHE) "s_waitcnt vmcnt(0)\n\t" : : AMD_GRID_ADDRESSES_4(src, stride) : "memory", "v20", "v21", "v22", "v23"); } \
-    if constexpr ((N) == 8)  { asm volatile (AMD_GRID_LOADS_8(CACHE) "s_waitcnt vmcnt(0)\n\t" : : AMD_GRID_ADDRESSES_8(src, stride) : "memory", "v20", "v21", "v22", "v23"); } \
-    if constexpr ((N) == 16) { asm volatile (AMD_GRID_LOADS_16(CACHE) "s_waitcnt vmcnt(0)\n\t" : : AMD_GRID_ADDRESSES_16(src, stride) : "memory", "v20", "v21", "v22", "v23"); }
+// asm with N loads from the addresses a[0], a[1], ..., then the wait; CACHE is the cache policy of the loads
+#define AMD_GRID_BATCH(N, CACHE, a) \
+    if constexpr ((N) == 1)  { asm volatile (AMD_GRID_LOADS_1(CACHE) "s_waitcnt vmcnt(0)\n\t" : : AMD_GRID_ADDRESSES_1(a) : "memory", "v20", "v21", "v22", "v23"); } \
+    if constexpr ((N) == 2)  { asm volatile (AMD_GRID_LOADS_2(CACHE) "s_waitcnt vmcnt(0)\n\t" : : AMD_GRID_ADDRESSES_2(a) : "memory", "v20", "v21", "v22", "v23"); } \
+    if constexpr ((N) == 4)  { asm volatile (AMD_GRID_LOADS_4(CACHE) "s_waitcnt vmcnt(0)\n\t" : : AMD_GRID_ADDRESSES_4(a) : "memory", "v20", "v21", "v22", "v23"); } \
+    if constexpr ((N) == 8)  { asm volatile (AMD_GRID_LOADS_8(CACHE) "s_waitcnt vmcnt(0)\n\t" : : AMD_GRID_ADDRESSES_8(a) : "memory", "v20", "v21", "v22", "v23"); } \
+    if constexpr ((N) == 16) { asm volatile (AMD_GRID_LOADS_16(CACHE) "s_waitcnt vmcnt(0)\n\t" : : AMD_GRID_ADDRESSES_16(a) : "memory", "v20", "v21", "v22", "v23"); }
 #endif
 
 
@@ -106,22 +106,22 @@ __device__ __forceinline__ uint32_t nvidiaSharedLoadBatch(uint64_t address)
 #endif
 
 
-// Multiple blocks: load k of a batch reads element i + k * gridStride, so every element is still read once per rep.
+// Multiple blocks: load k of a batch reads a[k], the k-th next element of this thread (see gridRead).
 // (With the single-block layout, neighbouring threads would load the same lines within a batch, from a closer cache.)
 // BypassL1 reads past L1 for the L2 benchmark: GLC bit on AMD, ld.global.cg on NVIDIA.
 #ifdef __HIP_PLATFORM_AMD__
 template <uint32_t LoadsPerBatch, bool BypassL1>
-__device__ __forceinline__ void amdGridLoadBatch(const uint32v4 *src, size_t gridStride)
+__device__ __forceinline__ void amdGridLoadBatch(const uint32v4 **a)
 {
-    if constexpr (BypassL1) { AMD_GRID_BATCH(LoadsPerBatch, GLC, src, gridStride) }
-    else                    { AMD_GRID_BATCH(LoadsPerBatch, "", src, gridStride) }
+    if constexpr (BypassL1) { AMD_GRID_BATCH(LoadsPerBatch, GLC, a) }
+    else                    { AMD_GRID_BATCH(LoadsPerBatch, "", a) }
 }
 #endif
 
 #ifdef __HIP_PLATFORM_NVIDIA__
 // All four words are used, otherwise the compiler narrows the loads
 template <uint32_t LoadsPerBatch, bool BypassL1>
-__device__ __forceinline__ uint32_t nvidiaGridLoadBatch(const uint32v4 *src, size_t gridStride)
+__device__ __forceinline__ uint32_t nvidiaGridLoadBatch(const uint32v4 **a)
 {
     uint32_t dummy = 0;
 
@@ -132,11 +132,11 @@ __device__ __forceinline__ uint32_t nvidiaGridLoadBatch(const uint32v4 *src, siz
         uint32_t x, y, z, w;
         if constexpr (BypassL1)
         {
-            asm volatile ("ld.global.cg.v4.u32 {%0,%1,%2,%3}, [%4];" : "=r"(x), "=r"(y), "=r"(z), "=r"(w) : "l"(src + k * gridStride) : "memory");
+            asm volatile ("ld.global.cg.v4.u32 {%0,%1,%2,%3}, [%4];" : "=r"(x), "=r"(y), "=r"(z), "=r"(w) : "l"(a[k]) : "memory");
         }
         else
         {
-            asm volatile ("ld.global.v4.u32 {%0,%1,%2,%3}, [%4];" : "=r"(x), "=r"(y), "=r"(z), "=r"(w) : "l"(src + k * gridStride) : "memory");
+            asm volatile ("ld.global.v4.u32 {%0,%1,%2,%3}, [%4];" : "=r"(x), "=r"(y), "=r"(z), "=r"(w) : "l"(a[k]) : "memory");
         }
         dummy ^= x ^ y ^ z ^ w;
     }
@@ -145,34 +145,83 @@ __device__ __forceinline__ uint32_t nvidiaGridLoadBatch(const uint32v4 *src, siz
 }
 #endif
 
-// Reads every element of src[0..n) once with this thread's share of the grid-stride loop: batches of N loads, then single loads for the rest
+// Reads `accesses` elements with this thread's share of the grid-stride loop: batches of N loads, then single loads for the rest.
+// After the end of the array, i continues at its beginning, so batches continue into the next rep instead of ending with each pass.
+// On NVIDIA, i goes back to this thread's first element instead, so that no two threads read the same element: NVIDIA merges reads
+// of the same sector by different SMs before L2. When i continues at the beginning of the array, warps catch up with each other and
+// read the same sectors together; on GH200 up to 31 % of the reads then did not reach L2, and L2 read varied from 9.3k to 11.9k GiB/s.
+// AMD does not merge (MI300A: every read reaches L2), and going back to the first element would hurt there (MI300A: L2 read 7 % slower,
+// L3 read mostly from L1).
+// TODO: one order for both vendors in which warps never read the same sectors together but still go through the whole array,
+// e.g. the own step per wave of the L3 benchmarks (see ownStep). Going back to the first element may be a few % slower than what
+// L2 can deliver (GH200: 8.6k GiB/s, while L2 served up to 9.0k GiB/s when i continued at the beginning of the array).
+// step is the grid stride; in the L3 benchmarks every wave has its own step (see ownStep).
+// 32-bit indices: with size_t, the wrap-around made L2 read 12 % slower on MI210
 template <uint32_t LoadsPerBatch, bool BypassL1>
-__device__ __forceinline__ uint32_t gridReadPass(const uint32v4 *src, size_t first, size_t n, size_t gridStride)
+__device__ __forceinline__ uint32_t gridRead(const uint32v4 *src, uint32_t first, uint32_t n, uint32_t step, size_t accesses)
 {
     uint32_t dummy = 0;
-    size_t i = first;
+    uint32_t i = first;
+    size_t done = 0;
 
-    for (; i + (LoadsPerBatch - 1) * gridStride < n; i += LoadsPerBatch * gridStride)
+    for (; done + LoadsPerBatch <= accesses; done += LoadsPerBatch)
     {
+        const uint32v4 *a[LoadsPerBatch];
+
+        #pragma unroll
+        for (uint32_t k = 0; k < LoadsPerBatch; ++k)
+        {
+            a[k] = src + i;
+            i += step;
+
+            #ifdef __HIP_PLATFORM_AMD__
+            if (i >= n) { i -= n; }
+            #endif
+
+            #ifdef __HIP_PLATFORM_NVIDIA__
+            if (i >= n) { i = first; }
+            #endif
+        }
+
         #ifdef __HIP_PLATFORM_AMD__
-        amdGridLoadBatch<LoadsPerBatch, BypassL1>(src + i, gridStride);
+        amdGridLoadBatch<LoadsPerBatch, BypassL1>(a);
         #endif
 
         #ifdef __HIP_PLATFORM_NVIDIA__
-        dummy ^= nvidiaGridLoadBatch<LoadsPerBatch, BypassL1>(src + i, gridStride);
+        dummy ^= nvidiaGridLoadBatch<LoadsPerBatch, BypassL1>(a);
         #endif
     }
 
-    for (; i < n; i += gridStride)
+    for (; done < accesses; ++done)
     {
+        const uint32v4 *a[1] = {src + i};
+        i += step;
+
         #ifdef __HIP_PLATFORM_AMD__
-        amdGridLoadBatch<1, BypassL1>(src + i, gridStride);
+        if (i >= n) { i -= n; }
         #endif
 
         #ifdef __HIP_PLATFORM_NVIDIA__
-        dummy ^= nvidiaGridLoadBatch<1, BypassL1>(src + i, gridStride);
+        if (i >= n) { i = first; }
+        #endif
+
+        #ifdef __HIP_PLATFORM_AMD__
+        amdGridLoadBatch<1, BypassL1>(a);
+        #endif
+
+        #ifdef __HIP_PLATFORM_NVIDIA__
+        dummy ^= nvidiaGridLoadBatch<1, BypassL1>(a);
         #endif
     }
 
     return dummy;
+}
+
+// L3 benchmarks: every wave gets its own step. With the same step for all waves, a wave that reaches the elements of another
+// wave follows it for the whole run, and L2 serves its reads (up to 50 % of the reads on MI300A). In lines of one wave (64 elements),
+// wave w of N waves reads line (i * (N + 2 * w) + w) % numLines in iteration i. Two waves that meet are 2 * (v - w) lines apart in
+// the next iteration, so they never follow each other. The step is odd and numLines a power of two, so a wave reads every line.
+__device__ __forceinline__ size_t ownStep(size_t thread, size_t gridStride)
+{
+    return ((gridStride / 64 + 2 * (thread / 64)) | 1) * 64;
 }
